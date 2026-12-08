@@ -18,11 +18,19 @@ The screenshots are taken from the current build. Dark mode, six accounts, first
 
 Unofficial and not affiliated with Anthropic. Free, MIT licensed. macOS 14+, Windows 10/11 (x64, and Windows 11 on ARM through emulation) and Linux (x86_64).
 
+## What's new in 0.7
+
+- **Codex accounts on macOS.** Keep several ChatGPT accounts for the Codex CLI, with their own default, folder rules, limits and usage.
+- **A steadier usage dial.** A failed check no longer dims numbers that are under 10 minutes old, and the note says what actually went wrong.
+- **Windows routing without a profile script.** `claude` reaches the right account from PowerShell, cmd.exe and Git Bash. Sign-in opens a window you can see, and Windows 11 on ARM is supported.
+
 ## What's new in 0.6
 
 - **fish and cmd.exe.** On Linux, `claude` is routed in fish as well as bash and zsh. On Windows, it is routed in cmd.exe as well as PowerShell.
 - **Long folder paths on macOS.** Conversations in folders with paths over 200 characters are shared between accounts like any other.
 - **Fresh card on Windows and Linux** matches the Mac: one row of account chips.
+- **The usage dial stays put** (0.6.2). After sleep or a network change, the last known numbers stay on screen with a note instead of the dial disappearing.
+- **Removing an account works from the menu bar** (0.6.3). Remove and Sign out now confirm inside the panel.
 
 ## What's new in 0.5
 

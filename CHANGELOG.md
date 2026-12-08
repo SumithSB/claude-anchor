@@ -2,7 +2,7 @@
 
 All notable changes to Claude Anchor are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.7.0] - 2026-11-03
+## [0.7.0] - 2026-12-08
 
 ### Added
 
@@ -10,9 +10,8 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 - **`codex` is routed by folder** in zsh, the same way `claude` is. `anchor-which --codex` shows which account `codex` would use in a folder.
 - **Codex limits and usage** from Codex's own session files on this Mac. The app makes no network call for Codex. Limits update when Codex runs on that account.
 - **VS Code and Cursor, opt-in.** A setting makes the Codex extension use the Codex default account. It applies after you reload the window. Folder rules don't apply inside VS Code.
-
 - **Rate-limit back-off.** When Anthropic answers a usage check with "too many requests", the app waits for the time it asks for (5 minutes if none is given, between 30 seconds and 1 hour) before asking that account again, including on a manual refresh. A fresh sign-in is not held back by the old login's wait. Tokens are never stored for this.
-- **Windows: `claude` is routed in every shell.** The installer puts a small `claude.exe` in `~/.claude-anchor/shim` and puts that folder first on your user PATH. PowerShell, cmd.exe and Git Bash reach the right account without a profile script, so PowerShell's Restricted execution policy no longer matters. Not tested on a real PC yet.
+- **Windows: `claude` is routed in every shell.** The installer puts a small `claude.exe` in `~/.claude-anchor/shim` and puts that folder first on your user PATH. PowerShell, cmd.exe and Git Bash reach the right account without a profile script, so PowerShell's Restricted execution policy no longer matters. Tested on Windows x64 and ARM CI machines with a stand-in `claude`, not yet on a real PC.
 - **Windows on ARM** is accepted by the installer (Windows 11 runs the x64 build through emulation), and 32-bit PowerShell on 64-bit Windows is recognized. The installer writes a log to `%TEMP%\claude-anchor-install.log`, waits for the old app to quit, and warns if another `claude` earlier on the PATH would win.
 
 ### Changed
@@ -30,7 +29,6 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 
 - Codex keyring-backed logins are checked with `codex login status` when no sign-in file exists.
 - Signing out of the primary Codex account clears its displayed identity.
-- Removing an account and signing out now confirm inside the panel. They used a separate window, which the menu bar panel closes on.
 
 ### Security
 
@@ -39,6 +37,13 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 - Only token counts, the folder and the model are kept from Codex's session files. Conversation text is never stored.
 - Codex sign-in tokens never leave `auth.json`. The app shows only the email, plan and account ID.
 - A Codex account folder links only `config.toml`, `AGENTS.md`, `skills`, `rules` and `hooks.json` from `~/.codex`. Logins and history are never shared.
+
+## [0.6.3] - 2026-11-09
+
+### Fixed
+
+- macOS: removing an account from the menu bar panel didn't work. **Remove** in the Accounts pane, and **Sign out** on the main account, now ask for confirmation inside the panel instead of in a separate window.
+- Includes everything in 0.6.2, which was not published as its own release.
 
 ## [0.6.2] - 2026-11-02
 
