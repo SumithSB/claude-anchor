@@ -32,6 +32,8 @@ impl Paths {
     /// Ledger of transcripts copied between accounts: `<path>\t<copied size>` per line.
     pub fn copied(&self) -> PathBuf { self.anchor.join("copied") }
     pub fn bin(&self) -> PathBuf { self.anchor.join("bin") }
+    /// Windows: holds a copy of anchor.exe named claude.exe, first on the user PATH.
+    pub fn shim(&self) -> PathBuf { self.anchor.join("shim") }
 
     /// Is `dir` the primary account's config dir?
     pub fn is_primary(&self, dir: &str) -> bool { same_path(Path::new(dir), &self.primary_dir) }

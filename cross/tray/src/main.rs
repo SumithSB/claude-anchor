@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
@@ -31,6 +31,9 @@ struct Inner {
     signing_in: HashMap<String, Arc<Login>>,
     is_refreshing: bool,
     last_refreshed: Option<i64>,
+    limits_busy: bool,  // a limits check is running; one at a time
+    limits_again: bool, // another was asked for meanwhile (after a sign-in): run it when this one ends
+    last_attempt: Option<Instant>, // last time limits were requested, success or not: timer checks wait 30 s after it
     fresh_notified: HashSet<String>,
     last_move: Option<Instant>, // last automatic default switch (10 minute throttle)
     pinned: bool,
@@ -40,6 +43,7 @@ struct Inner {
 }
 
 static TIMER_GEN: AtomicU64 = AtomicU64::new(0);
+static ARMED: AtomicI64 = AtomicI64::new(-1); // refresh interval the timer was last armed with
 static DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
 fn with<R>(app: &AppHandle, f: impl FnOnce(&mut Inner) -> R) -> R {
@@ -70,9 +74,24 @@ fn push(app: &AppHandle, g: &Inner) -> Value {
     s
 }
 
+/// Picks up changes the `anchor` CLI made to config.json (an account removed, a rule added): the tray would otherwise show
+/// them stale and write them back on its next save. Call under the lock. True when it reloaded.
+fn reload(app: &AppHandle, g: &mut Inner) -> bool {
+    if !g.store.reload_if_changed() { return false; }
+    restart_watch(g);
+    let secs = g.store.config.refresh_seconds;
+    if ARMED.load(SeqCst) != secs { arm_timer(app, secs); }
+    true
+}
+
+/// For windows that open: reload, and tell them if anything changed.
+pub fn sync_config(app: &AppHandle) {
+    with(app, |g| { if reload(app, g) { push(app, g); } });
+}
+
 /// Runs a change under the lock; always pushes the state (it may have changed even on error).
 fn run(app: &AppHandle, f: impl FnOnce(&mut Inner) -> Result<(), String>) -> Result<Value, String> {
-    with(app, |g| { let r = f(g); let s = push(app, g); r.map(|_| s) })
+    with(app, |g| { reload(app, g); let r = f(g); let s = push(app, g); r.map(|_| s) })
 }
 
 fn notify(app: &AppHandle, body: &str) {
@@ -92,19 +111,26 @@ fn rescan(app: &AppHandle) {
 }
 
 fn refresh_limits(app: &AppHandle) {
-    let (cfg, paths, prev) = with(app, |g| (g.store.config.clone(), g.store.paths.clone(), g.store.limits.clone()));
-    let res = limits::fetch_all(&cfg, &paths, &prev);
-    with(app, |g| {
-        let before = g.store.limits.clone();
-        let mut after = before.clone();
-        after.extend(res.clone());
-        after.retain(|id, _| g.store.config.account(id).is_some());
-        if let Err(e) = g.store.set_limits(after) { g.banner = Some(e); }
-        if res.values().any(|l| l.error.is_none()) { g.last_refreshed = Some(chrono::Utc::now().timestamp()); }
-        evaluate_fresh(app, g, &before);
-        evaluate_overflow(app, g);
-        push(app, g);
-    });
+    // One at a time. A request that arrives meanwhile (after a sign-in) isn't dropped: it runs again when this one ends.
+    if !with(app, |g| { let busy = std::mem::replace(&mut g.limits_busy, true); g.limits_again |= busy; !busy }) { return; }
+    loop {
+        let (cfg, paths, prev) = with(app, |g| { g.last_attempt = Some(Instant::now()); (g.store.config.clone(), g.store.paths.clone(), g.store.limits.clone()) });
+        let res = limits::fetch_all(&cfg, &paths, &prev);
+        with(app, |g| {
+            let before = g.store.limits.clone();
+            let mut after = before.clone();
+            after.extend(res.clone());
+            after.retain(|id, _| g.store.config.account(id).is_some());
+            if let Err(e) = g.store.set_limits(after) { g.banner = Some(e); }
+            // Only a real reading (or a newer one adopted from Claude Code's cache) moves "updated": a held-over one keeps its own time.
+            let t = res.values().filter(|l| l.error.is_none() && !l.stale).map(|l| l.fetched_at).max();
+            g.last_refreshed = g.last_refreshed.max(t);
+            evaluate_fresh(app, g, &before);
+            evaluate_overflow(app, g);
+            push(app, g);
+        });
+        if !with(app, |g| { let again = std::mem::take(&mut g.limits_again); g.limits_busy = again; again }) { break; }
+    }
 }
 
 fn evaluate_fresh(app: &AppHandle, g: &mut Inner, before: &HashMap<String, Limits>) {
@@ -138,7 +164,7 @@ fn evaluate_overflow(app: &AppHandle, g: &mut Inner) {
 }
 
 fn refresh_now(app: &AppHandle) {
-    if !with(app, |g| !std::mem::replace(&mut g.is_refreshing, true)) { return; }
+    if !with(app, |g| { reload(app, g); !std::mem::replace(&mut g.is_refreshing, true) }) { return; }
     with(app, |g| { push(app, g); });
     let a = app.clone();
     spawn(move || {
@@ -166,6 +192,7 @@ fn restart_watch(g: &mut Inner) {
 /// (Re)arms the limits timer; 0 = manual only. A new generation retires the old thread.
 fn arm_timer(app: &AppHandle, secs: i64) {
     let gen = TIMER_GEN.fetch_add(1, SeqCst) + 1;
+    ARMED.store(secs, SeqCst);
     if secs <= 0 { return; }
     let a = app.clone();
     spawn(move || loop {
@@ -173,8 +200,11 @@ fn arm_timer(app: &AppHandle, secs: i64) {
             sleep(Duration::from_secs(1));
             if TIMER_GEN.load(SeqCst) != gen { return; }
         }
-        with(&a, restart_watch);
-        refresh_limits(&a);
+        let due = with(&a, |g| {
+            if !reload(&a, g) { restart_watch(g); }
+            g.last_attempt.is_none_or(|t| t.elapsed() >= Duration::from_secs(30))
+        });
+        if due { refresh_limits(&a); }
     });
 }
 
@@ -197,12 +227,13 @@ fn start_login(app: &AppHandle, g: &mut Inner, id: &str) -> Result<(), String> {
             }
             if !timed_out && t0.elapsed() > Duration::from_secs(600) { // ponytail: fixed 10 min like Swift
                 timed_out = true;
-                let _ = login.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                accounts::kill_tree(&mut login.child.lock().unwrap_or_else(|e| e.into_inner()));
             }
             sleep(Duration::from_millis(500));
         };
         let finished = with(&a, |g| {
             g.signing_in.remove(&id);
+            reload(&a, g); // the account may have been removed meanwhile, or the CLI may have signed it in
             let cancelled = login.cancelled.load(SeqCst);
             if timed_out { g.banner = Some(format!("Sign-in for {name} timed out. Try again.")); }
             else if !cancelled { g.banner = Some(match g.store.finish_sign_in(&id, ok) { Ok(m) | Err(m) => m }); }
@@ -248,7 +279,7 @@ fn cancel_sign_in(app: AppHandle, id: String) -> Result<Value, String> {
     run(&app, |g| {
         if let Some(l) = g.signing_in.get(&id) {
             l.cancelled.store(true, SeqCst);
-            let _ = l.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            accounts::kill_tree(&mut l.child.lock().unwrap_or_else(|e| e.into_inner()));
         }
         Ok(())
     })
@@ -416,8 +447,7 @@ fn main() {
             // macOS dev runs never touch shell files or editor settings.
             #[cfg(not(target_os = "macos"))]
             {
-                let r = sidecar().and_then(|s| hook::install_binaries(&store.paths, &s)).and_then(|_| hook::install_hook(&store.paths).map(|_| ()));
-                if let Err(e) = r { banner = Some(e); }
+                if let Err(e) = sidecar().and_then(|s| hook::install_binaries(&store.paths, &s)) { banner = Some(e); }
                 // Editors are on by default: the first launch that finds VS Code or Cursor routes them too.
                 if store.config.editor_integration.is_none() && editor::settings_files(&store.paths).iter().any(|f| f.exists()) {
                     banner = Some(match store.set_editor_integration(true) {
@@ -432,7 +462,7 @@ fn main() {
             let secs = store.config.refresh_seconds;
             let mut inner = Inner {
                 store, usage, group_by: GroupBy::Account, range_days: 7, overflow_suggestion: None, banner,
-                signing_in: HashMap::new(), is_refreshing: false, last_refreshed: None, fresh_notified: HashSet::new(),
+                signing_in: HashMap::new(), is_refreshing: false, last_refreshed: None, limits_busy: false, limits_again: false, last_attempt: None, fresh_notified: HashSet::new(),
                 last_move: None, pinned: false, last_hide: None, watcher: None, wtx: wtx.clone(),
             };
             restart_watch(&mut inner);
@@ -445,6 +475,16 @@ fn main() {
                 rescan(&a);
             });
             arm_timer(&h, secs);
+            // Off the main thread: on Windows this asks PowerShell for its policy, which can take seconds. Warnings (PATH
+            // couldn't be edited) mean `claude` isn't routed; profile files left alone are only a CLI note.
+            #[cfg(not(target_os = "macos"))]
+            {
+                let a = h.clone();
+                spawn(move || {
+                    let w = match hook::install_hook(&with(&a, |g| g.store.paths.clone())) { Ok(r) => r.warnings.into_iter().next(), Err(e) => Some(e) };
+                    if w.is_some() { with(&a, |g| { g.banner = w; push(&a, g); }); }
+                });
+            }
             spawn(move || { rescan(&h); refresh_limits(&h); });
             Ok(())
         })

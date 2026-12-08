@@ -142,7 +142,7 @@ function ring(title, w, stale) {
 
 // ---------- home
 function headerHTML() {
-  const n = accounts().length, old = isOutdated();
+  const n = accounts().filter((a) => !a.pending).length, old = isOutdated(); // accounts that never signed in aren't routed to
   const pinned = state.pinned ?? ui.localPin;
   return `<div class="head pane-head" style="padding:0" data-tauri-drag-region>
     <div class="mark" data-tauri-drag-region>${anchorSVG(14, 16, "currentColor", 1.8)}</div>

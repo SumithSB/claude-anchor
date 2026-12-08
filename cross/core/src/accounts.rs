@@ -13,6 +13,7 @@ pub struct Store {
     pub config: Config,
     pub limits: HashMap<String, Limits>,
     pub save_blocked: bool, // config.json unreadable and couldn't be backed up: never overwrite it
+    disk: Option<Vec<u8>>,  // config.json as this Store last read or wrote it, to notice another process changing it
 }
 
 const SHARED: [&str; 9] = ["settings.json", "CLAUDE.md", "skills", "agents", "commands", "plugins", "hooks", "output-styles", "keybindings.json"];
@@ -23,19 +24,17 @@ impl Store {
     /// Loads config.json (seeding the primary account on first run, backing up an unreadable file).
     /// The String is a banner for the user, if any.
     pub fn load(paths: Paths) -> (Store, Option<String>) {
-        let mut s = Store { paths, config: Config::default(), limits: HashMap::new(), save_blocked: false };
+        let mut s = Store { paths, config: Config::default(), limits: HashMap::new(), save_blocked: false, disk: None };
         let file = s.paths.config();
         if !file.exists() {
             s.seed(true);
             return (s, None);
         }
-        if let Some(c) = std::fs::read(&file).ok().and_then(|d| serde_json::from_slice::<Config>(&d).ok()) {
+        let data = std::fs::read(&file).ok();
+        if let Some(c) = data.as_deref().and_then(|d| serde_json::from_slice::<Config>(d).ok()) {
             s.config = c;
-            // A hand-edited default pointing nowhere falls back to the first account.
-            let banner = if s.config.account(&s.config.default_id).is_none() {
-                if let Some(first) = s.config.accounts.iter().find(|a| !a.pending).or(s.config.accounts.first()) {
-                    s.config.default_id = first.id.clone();
-                }
+            s.disk = data;
+            let banner = if s.fix_default() {
                 s.save().err()
             } else {
                 routes::write_routes(&s.config, &s.limits, &s.paths).err().map(|e| save_err(&e))
@@ -53,6 +52,29 @@ impl Store {
             let msg = format!("Your settings file was unreadable and couldn't be backed up. Fix or remove {}, then reopen Claude Anchor.", abbreviate(&file, &s.paths.home));
             (s, Some(msg))
         }
+    }
+
+    /// A hand-edited default pointing nowhere falls back to the first account. True when it had to.
+    fn fix_default(&mut self) -> bool {
+        if self.config.account(&self.config.default_id).is_some() { return false; }
+        if let Some(first) = self.config.accounts.iter().find(|a| !a.pending).or(self.config.accounts.first()) {
+            self.config.default_id = first.id.clone();
+        }
+        true
+    }
+
+    /// Re-reads config.json when another process (the CLI) changed it since this Store last read or wrote it.
+    /// Limits of accounts that still exist stay. An unreadable or half-written file is ignored (memory stays, no
+    /// backup, no reseed) and the next call tries again. True when the config was replaced.
+    pub fn reload_if_changed(&mut self) -> bool {
+        let Ok(data) = std::fs::read(self.paths.config()) else { return false };
+        if self.disk.as_deref() == Some(data.as_slice()) { return false; }
+        let Ok(c) = serde_json::from_slice::<Config>(&data) else { return false };
+        (self.config, self.disk, self.save_blocked) = (c, Some(data), false);
+        self.fix_default();
+        self.limits.retain(|id, _| self.config.account(id).is_some());
+        let _ = routes::write_routes(&self.config, &self.limits, &self.paths);
+        true
     }
 
     /// First run: the primary account, pending until Claude Code is signed in.
@@ -75,6 +97,7 @@ impl Store {
         fsx::ensure_dir(&self.paths.anchor).map_err(|e| save_err(&e))?;
         let data = serde_json::to_vec_pretty(&self.config).map_err(|e| save_err(&e))?;
         fsx::write_secure(&self.paths.config(), &data, 0o600).map_err(|e| save_err(&e))?;
+        self.disk = Some(data);
         routes::write_routes(&self.config, &self.limits, &self.paths).map_err(|e| save_err(&e))
     }
 
@@ -236,7 +259,10 @@ impl Store {
         for p in &copied { usage.mark_copied(p); }
         let cwd_ok = Path::new(&last.cwd).is_dir();
         let cwd = if cwd_ok { Path::new(&last.cwd) } else { self.paths.home.as_path() };
-        terminal::open_resume(cwd, creds::config_dir_env(&t, &self.paths), &t.id, sid)?;
+        // Another organization can't reuse this conversation's thinking, so it is summarised there before resuming.
+        let org = |a: &Account| creds::claude_json(a, &self.paths)["oauthAccount"]["organizationUuid"].as_str().map(String::from);
+        let compact = matches!((self.config.account(&last.account_id).and_then(org), org(&t)), (Some(a), Some(b)) if a != b);
+        terminal::open_resume(cwd, creds::config_dir_env(&t, &self.paths), &t.id, sid, compact)?;
         Ok(if cwd_ok { format!("Continuing on {}. Close the old session so the two don't drift apart.", t.name) }
            else { "That project folder no longer exists, so the conversation opens in your home folder.".into() })
     }
@@ -254,7 +280,8 @@ fn share(target: &Path, link: &Path) -> std::io::Result<()> { std::os::unix::fs:
 #[cfg(windows)]
 fn share(target: &Path, link: &Path) -> std::io::Result<()> {
     if target.is_dir() {
-        let ok = Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target)
+        use std::os::windows::process::CommandExt;
+        let ok = Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .stdout(Stdio::null()).stderr(Stdio::null()).status()?.success();
         if ok { Ok(()) } else { Err(std::io::Error::other("mklink failed")) }
     } else {
@@ -269,15 +296,27 @@ fn is_exe(p: &Path) -> bool {
     { p.is_file() }
 }
 
-/// Claude Code CLI path: known install locations, then the login shell / `where`.
+/// Is `p` this very program? A copy of anchor.exe (the PATH shim) must never be taken for the real claude.
+fn is_our_exe(p: &Path) -> bool {
+    let Ok(me) = std::env::current_exe() else { return false };
+    same_path(p, &me) || (p.metadata().ok().map(|m| m.len()) == me.metadata().ok().map(|m| m.len()) && std::fs::read(p).ok().is_some_and(|a| std::fs::read(&me).ok() == Some(a)))
+}
+
+/// First claude.exe/.bat/.cmd along `path_var`, in order, skipping the shim folder and anything `skip` rejects.
+/// Never an extensionless script (npm leaves one beside claude.cmd; Windows can't run it).
+pub fn find_on_path(path_var: &std::ffi::OsStr, shim: &Path, skip: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    std::env::split_paths(path_var).filter(|d| !d.as_os_str().is_empty() && !same_path(d, shim))
+        .flat_map(|d| ["exe", "bat", "cmd"].map(|e| d.join(format!("claude.{e}"))))
+        .find(|p| p.is_file() && !skip(p))
+}
+
+/// Claude Code CLI path: known install locations, then PATH (Windows: walked here, skipping our shim) or the login shell.
 pub fn claude_path(paths: &Paths) -> Option<PathBuf> {
     if let Some(p) = claude_fast_path(paths) { return Some(p); }
-    let out = if cfg!(windows) { Command::new("where").arg("claude").output() }
-              else { Command::new("bash").args(["-lc", "command -v claude"]).stderr(Stdio::null()).output() }.ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    // Login shells may print banners; the path is the last line. `where` lists the best match first.
-    let line = if cfg!(windows) { text.lines().next() } else { text.lines().last() };
-    line.map(|l| PathBuf::from(l.trim())).filter(|p| is_exe(p))
+    if cfg!(windows) { return find_on_path(&std::env::var_os("PATH")?, &paths.shim(), is_our_exe); }
+    let out = Command::new("bash").args(["-lc", "command -v claude"]).stderr(Stdio::null()).output().ok()?;
+    // Login shells may print banners; the path is the last line.
+    String::from_utf8_lossy(&out.stdout).lines().last().map(|l| PathBuf::from(l.trim())).filter(|p| is_exe(p))
 }
 
 /// Fast check (stats only) used to show "Claude Code isn't installed".
@@ -293,31 +332,58 @@ pub fn claude_fast_path(paths: &Paths) -> Option<PathBuf> {
         if cfg!(target_os = "macos") { v.insert(1, "/opt/homebrew/bin/claude".into()); }
         v
     };
-    list.into_iter().find(|p| is_exe(p))
+    list.into_iter().find(|p| is_exe(p) && !is_our_exe(p))
 }
 
-/// The CLI as a Command; Windows batch shims run through `cmd /C`.
+/// The CLI as a hidden helper: no window, output discarded. std quotes arguments for .cmd/.bat itself.
 fn claude_command(exe: &Path) -> Command {
-    let ext = exe.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-    let mut c = if cfg!(windows) && (ext == "cmd" || ext == "bat") { let mut c = Command::new("cmd"); c.arg("/C").arg(exe); c } else { Command::new(exe) };
+    let mut c = Command::new(exe);
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); } // CREATE_NO_WINDOW
     c.stdout(Stdio::null()).stderr(Stdio::null());
     c
 }
 
-/// Starts `claude auth login` for the account (browser flow, stdin kept open, output discarded).
+/// Windows sign-in: `anchor exec --pause -- <claude> auth login` in a console of its own, so the link, the code
+/// prompt and any error stay visible. A GUI app has no console; from a terminal the current one is used.
+#[cfg(windows)]
+fn login_command(paths: &Paths, exe: &Path) -> Result<Command, String> {
+    use std::os::windows::process::CommandExt;
+    let me = Some(paths.bin().join("anchor.exe")).filter(|p| p.is_file())
+        .or_else(|| std::env::current_exe().ok().filter(|p| p.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("anchor"))))
+        .ok_or("Claude Anchor isn't fully installed. Reopen the app, then try again.")?;
+    let mut c = Command::new(me);
+    c.arg("exec");
+    if unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() }.is_null() { c.arg("--pause").creation_flags(0x10); } // CREATE_NEW_CONSOLE
+    c.arg("--").arg(exe).args(["auth", "login"]).env("CLAUDE_ANCHOR_OFF", "1"); // the account is chosen here, not by the shim
+    Ok(c)
+}
+
+/// Starts `claude auth login` for the account (browser flow). Windows: visible console that stays open on failure.
+/// Elsewhere stdin stays open (it stays in the Child) so the CLI waits for the browser instead of reading EOF.
 pub fn spawn_login(store: &Store, id: &str) -> Result<Child, String> {
     let a = store.config.account(id).ok_or("That account doesn't exist.")?;
     let exe = claude_path(&store.paths).ok_or("Claude Code isn't installed. Install it, then sign in again.")?;
-    let mut c = claude_command(&exe);
-    c.args(["auth", "login"]);
+    #[cfg(windows)]
+    let mut c = login_command(&store.paths, &exe)?;
+    #[cfg(not(windows))]
+    let mut c = { let mut c = claude_command(&exe); c.args(["auth", "login"]).stdin(Stdio::piped()); c };
     match creds::config_dir_env(a, &store.paths) {
         Some(d) => { let _ = fsx::ensure_dir(Path::new(d)); c.env("CLAUDE_CONFIG_DIR", d); } // the CLI needs its config dir to exist
         None => { c.env_remove("CLAUDE_CONFIG_DIR"); }
     }
-    c.stdin(Stdio::piped()); // kept open (it stays in the Child) so the CLI waits for the browser instead of reading EOF
     c.spawn().map_err(|e| format!("Couldn't start Claude Code to sign in {}: {}. Check that `claude` runs in a terminal, then try again.", a.name, fsx::reason(&e)))
+}
+
+/// Ends the child and everything it started (the sign-in runner's claude, node, ...). Windows `kill` alone leaves them.
+pub fn kill_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).creation_flags(0x0800_0000)
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+    let _ = child.kill();
 }
 
 /// Starts `claude auth logout` for the primary account.
@@ -506,6 +572,59 @@ mod tests {
     fn uuid_format() {
         assert!(is_uuid("123e4567-e89b-12d3-a456-426614174000"));
         assert!(!is_uuid("123e4567-e89b-12d3-a456-42661417400") && !is_uuid("../../etc/passwd-aaaaaaaaaaaaaaaaaaaaaa") && !is_uuid("zzze4567-e89b-12d3-a456-426614174000"));
+    }
+
+    #[test]
+    fn reload_picks_up_changes_made_by_another_process() {
+        let (_t, mut s) = two();
+        let mut cli = Store::load(s.paths.clone()).0; // the `anchor` CLI is a second Store on the same file
+        assert!(!s.reload_if_changed(), "nothing changed since our own save");
+        s.limits.insert("work".into(), Limits { five_hour: None, weekly: None, fetched_at: 1, stale: false, error: None, needs_sign_in: false, note: None });
+        s.limits.insert("primary".into(), s.limits["work"].clone());
+        cli.remove_account("work", "primary").unwrap();
+        assert!(s.reload_if_changed());
+        assert_eq!(s.config.accounts.len(), 1);
+        assert_eq!(s.limits.keys().collect::<Vec<_>>(), ["primary"], "limits of accounts that still exist stay");
+        assert!(!s.reload_if_changed());
+        // half-written, empty or wrong-shaped: memory stays, nothing is backed up or reseeded, a later good write is picked up
+        let file = s.paths.config();
+        for bad in ["{\"accounts\":[{\"id\":", "", "[]"] {
+            std::fs::write(&file, bad).unwrap();
+            assert!(!s.reload_if_changed() && s.config.accounts.len() == 1);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
+        }
+        assert!(std::fs::read_dir(&s.paths.anchor).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("broken")));
+        std::fs::remove_file(&file).unwrap();
+        assert!(!s.reload_if_changed() && s.config.accounts.len() == 1, "a missing file keeps memory too");
+        cli.add_account("Third", "c").unwrap();
+        assert!(s.reload_if_changed() && s.config.accounts.len() == 2);
+        // our own next save is not mistaken for a foreign change
+        s.set_default("primary").unwrap();
+        assert!(!s.reload_if_changed());
+    }
+
+    #[test]
+    fn path_search_skips_the_shim_and_extensionless_scripts() {
+        let t = tempfile::tempdir().unwrap();
+        let d = |n: &str| { let p = t.path().join(n); std::fs::create_dir_all(&p).unwrap(); p };
+        let (shim, npm, bin) = (d("shim"), d("npm"), d("bin"));
+        for f in [shim.join("claude.exe"), npm.join("claude"), npm.join("claude.ps1"), bin.join("claude.cmd")] { std::fs::write(f, "x").unwrap(); }
+        let path = std::env::join_paths([&shim, &npm, &bin]).unwrap();
+        assert_eq!(find_on_path(&path, &shim, |_| false), Some(bin.join("claude.cmd")));
+        std::fs::write(npm.join("claude.exe"), "ours").unwrap();
+        assert_eq!(find_on_path(&path, &shim, |_| false), Some(npm.join("claude.exe")));
+        assert_eq!(find_on_path(&path, &shim, |p| p == npm.join("claude.exe")), Some(bin.join("claude.cmd")));
+        assert_eq!(find_on_path(&std::env::join_paths([&shim]).unwrap(), &shim, |_| false), None);
+    }
+
+    #[test]
+    fn a_byte_identical_copy_of_this_program_is_not_claude() {
+        let t = tempfile::tempdir().unwrap();
+        let copy = t.path().join("claude.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        assert!(is_our_exe(&copy));
+        std::fs::write(t.path().join("other"), "x").unwrap();
+        assert!(!is_our_exe(&t.path().join("other")));
     }
 
     #[test]

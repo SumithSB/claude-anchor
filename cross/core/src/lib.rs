@@ -13,4 +13,5 @@ pub mod editor;
 pub mod accounts;
 pub mod terminal;
 pub mod hook;
+pub mod winenv;
 pub mod exec;

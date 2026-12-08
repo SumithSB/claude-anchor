@@ -30,8 +30,9 @@ The Windows and Linux app does the same work as the macOS app: accounts, folder 
 - **Floating button opens the main window.** Clicking the button opens the full menu next to it. There is no glance card.
 - **Continue opens a terminal.** On Windows it opens Windows Terminal if it is installed, or else a new PowerShell window. On Linux it uses the first terminal it finds. Set the `TERMINAL` environment variable to choose one.
 - **Recycle Bin instead of Trash.** On Windows, removing an account moves its folder to the Recycle Bin. On Linux it goes to Trash.
-- **Restart terminals after install.** Open a new terminal before you run `claude`. A terminal that was already open does not load the shell hook.
-- **Routed shells.** `claude` is routed in bash, zsh, fish (Linux), PowerShell and cmd.exe (Windows). fish is set up only if `~/.config/fish` exists when you install; run `anchor install` again after installing fish. In any other shell, run `anchor exec -- claude` with the full path to `anchor`.
+- **Restart terminals after install.** Open a new terminal before you run `claude`. A terminal that was already open does not load the shell hook (on Windows, it does not have the new PATH).
+- **Routed shells.** On Linux, `claude` is routed in bash, zsh and fish. fish is set up only if `~/.config/fish` exists when you install; run `anchor install` again after installing fish. On Windows, every shell is routed (PowerShell, cmd.exe, Git Bash) because `~\.claude-anchor\shim` is first on your user PATH and holds a `claude.exe` that picks the account and then starts the real Claude Code. It needs no profile script, so it works under PowerShell's Restricted policy. In any other shell, run `anchor exec -- claude` with the full path to `anchor`.
+- **Sign-in opens a console window.** On Windows, adding or re-signing an account opens a console that shows Claude Code's link and prompts. If sign-in fails it stays open with the exit code, so you can read the error. Cancel in the app closes it.
 - **Use the `anchor` CLI from a terminal.** Account, rule, limit and usage commands are listed in the [command line section](../README.md#command-line-windows-and-linux) of the README.
 
 ## First run
@@ -234,7 +235,8 @@ After that, `brew upgrade --cask claude-anchor` works. Your settings and account
 - Click the refresh button.
 - Check **Settings > Refresh limits**. If it is set to **Manual only**, the numbers change only when you refresh.
 - Make sure the account is signed in to Claude Code. The app reads the login that Claude Code keeps (the Keychain on macOS, `.credentials.json` on Windows and Linux), and it never refreshes tokens itself. Run `claude` once in that account; Claude Code refreshes the token.
-- If the network is down or `api.anthropic.com` can't be reached, the numbers stay old until it comes back.
+- If the network is down or `api.anthropic.com` can't be reached, the numbers stay as they were until it comes back. Readings under 10 minutes old are shown as they are. Older ones are dimmed with a note: "Couldn't reach Anthropic", "Anthropic is limiting usage checks" (too many requests; the app waits for the time Anthropic asks for, usually a few minutes, before trying that account again) or "Anthropic's usage service returned an error", each with the age of the numbers.
+- **Updated** changes only when a check really succeeds.
 
 ### An account says its limits are out of date or its sign-in expired
 
@@ -249,6 +251,19 @@ To fix it, use the account once: start `claude` in a folder routed to it, or cli
 - In a terminal, run `anchor-which` in the folder to see which account `claude` will use there.
 - If `CLAUDE_ANCHOR_OFF=1` is set, or `CLAUDE_CONFIG_DIR` is already exported in the shell, the shell function is bypassed. Unset them to route through the app again.
 - In VS Code or Cursor, check that the setting "Use in VS Code and Cursor" is on. New conversations follow the default account and folder rules.
+
+### Windows: `claude` isn't routed, or starts the wrong account
+
+- Open a new terminal. One that was open during install doesn't have the new PATH.
+- Run `where claude` (cmd.exe) or `(Get-Command claude -All).Source` (PowerShell). The first line should be `...\.claude-anchor\shim\claude.exe`. If another `claude` comes first, it is usually in the system PATH, which Windows searches before your user PATH. Remove it or ask your administrator to, then open a new terminal.
+- `claude` says "started itself": some other `claude` on your PATH runs `claude` again. Find it with the command above and remove it. `CLAUDE_ANCHOR_OFF=1` skips routing for one shell.
+- Anchor finds Claude Code in `~\.local\bin`, `%APPDATA%\npm` and `%LOCALAPPDATA%\Programs\claude`, then along the PATH, and only runs `claude.exe`, `claude.cmd` or `claude.bat`. If your install is something else, say so in an issue.
+- PowerShell prints "running scripts is disabled" at start: a profile still has our line and the policy changed. Run `anchor install` again; it removes the line when scripts are blocked.
+- A Claude session that is open when you update keeps the old shim running; the update still works and the old copy is cleaned up later.
+
+### Windows: signing in an account fails
+
+The sign-in window stays open after a failure and shows the exit code. Copy what it says into an issue. If no window appears, check that `claude` runs in a terminal (`claude --version`), then try again from **Accounts**.
 
 ### Notifications do not appear
 

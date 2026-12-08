@@ -16,7 +16,7 @@ An app for macOS, Windows and Linux that routes Claude Code to the right Claude 
 
 The screenshots are taken from the current build. Dark mode, six accounts, first-run and sign-in screens are also in [`docs/`](docs/).
 
-Unofficial and not affiliated with Anthropic. Free, MIT licensed. macOS 14+, Windows 10/11 (x64) and Linux (x86_64).
+Unofficial and not affiliated with Anthropic. Free, MIT licensed. macOS 14+, Windows 10/11 (x64, and Windows 11 on ARM through emulation) and Linux (x86_64).
 
 ## What's new in 0.6
 
@@ -71,7 +71,7 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/SumithSB/claude-anchor/
 less install.sh && bash install.sh
 ```
 
-**What it touches, in short (macOS):** it reads Claude Code's logins from your Keychain only to show your limits, and sends them only to `api.anthropic.com`. It never copies or stores them. There's no telemetry or analytics. On disk it writes to `~/.claude-anchor`, one line in `~/.zshrc`, and one setting in your VS Code and Cursor settings (backed up first). Your existing `~/.claude` is never changed. On Windows and Linux it reads the same logins from Claude Code's own `.credentials.json` instead, and adds its line to your bash, zsh, fish or PowerShell profile (and, on Windows, a cmd.exe AutoRun entry). The full list is under [Files it touches](#files-it-touches).
+**What it touches, in short (macOS):** it reads Claude Code's logins from your Keychain only to show your limits, and sends them only to `api.anthropic.com`. It never copies or stores them. There's no telemetry or analytics. On disk it writes to `~/.claude-anchor`, one line in `~/.zshrc`, and one setting in your VS Code and Cursor settings (backed up first). Your existing `~/.claude` is never changed. On Windows and Linux it reads the same logins from Claude Code's own `.credentials.json` instead, and adds its line to your bash, zsh or fish rc file. On Windows it puts a small `claude.exe` in `~/.claude-anchor/shim` first on your user PATH instead, and adds a line to your PowerShell profile only where PowerShell may run scripts. The full list is under [Files it touches](#files-it-touches).
 
 The app is ad-hoc signed, not notarized by Apple. The installer and the Homebrew cask clear the download quarantine so it opens normally. If you download the zip by hand, macOS blocks the first launch: open System Settings > Privacy & Security and click Open Anyway.
 
@@ -95,7 +95,15 @@ This builds, installs and adds the shell hook. `scripts/build.sh --install` only
 irm https://raw.githubusercontent.com/SumithSB/claude-anchor/main/install.ps1 | iex
 ```
 
-Needs 64-bit Windows 10 or 11 and PowerShell 5.1 or later. The installer downloads the latest release, verifies its SHA-256 checksum, installs the app for your user, adds one marked line (`# claude-anchor`) to each PowerShell profile, and adds a `claude` doskey macro to cmd.exe's AutoRun. Skip both with `CLAUDE_ANCHOR_NO_SHELL=1`.
+Needs 64-bit Windows 10 or 11 (or Windows 11 on ARM, which runs the x64 build through emulation) and PowerShell 5.1 or later. The installer downloads the latest release, verifies its SHA-256 checksum, installs the app for your user, and sets up routing:
+
+- It copies `anchor.exe` to `~\.claude-anchor\shim\claude.exe` and puts that folder first on your user PATH. Typing `claude` in PowerShell, cmd.exe or Git Bash then runs the shim, which picks the account for the current folder and starts the real Claude Code. No profile script is needed, so PowerShell's Restricted execution policy doesn't matter.
+- It removes the cmd.exe AutoRun macro that earlier versions added.
+- It keeps one marked line (`# claude-anchor`) in your PowerShell profiles only where PowerShell is allowed to run scripts. Under Restricted or AllSigned the line is removed, and a profile that held only that line is deleted. Your execution policy is not changed.
+
+Skip all of this with `CLAUDE_ANCHOR_NO_SHELL=1`. The installer writes a log to `%TEMP%\claude-anchor-install.log` and prints its path if something fails. At the end it warns when another `claude` earlier on the PATH, usually in the system PATH, would still win over the shim.
+
+The Windows routing and installer were checked on CI runners with a fake `claude`, not yet on a real PC.
 
 The build is unsigned, so Windows SmartScreen may stop the first launch with "Windows protected your PC". Click **More info**, then **Run anyway**.
 
@@ -147,7 +155,7 @@ Settings and accounts live in `~/.claude-anchor` and are untouched by upgrades. 
 
 - macOS 14 or later, Windows 10/11 (64-bit), or Linux (x86_64)
 - [Claude Code](https://claude.ai/install.sh) CLI (`curl -fsSL https://claude.ai/install.sh | bash`). On Windows: `irm https://claude.ai/install.ps1 | iex`
-- zsh for terminal routing on macOS (VS Code and Cursor routing works regardless). Windows routes PowerShell and cmd.exe; Linux routes bash, zsh and fish.
+- zsh for terminal routing on macOS (VS Code and Cursor routing works regardless). Windows routes every shell through the `claude.exe` shim; Linux routes bash, zsh and fish.
 - Swift toolchain (`xcode-select --install`) only for building from source on macOS. Rust and the Tauri packages in [`cross/tray/README.md`](cross/tray/README.md) for building on Windows or Linux.
 
 ## How it works
@@ -158,6 +166,7 @@ Settings and accounts live in `~/.claude-anchor` and are untouched by upgrades. 
 - `~/.claude-anchor/routes` maps folders to accounts (longest matching folder wins, plus a `default` line). A zsh `claude` function reads it and sets `CLAUDE_CONFIG_DIR` for the current folder.
 - VS Code and Cursor are routed through `claudeCode.claudeProcessWrapper`, which points at a small wrapper script in `~/.claude-anchor/bin`.
 - Limits come from Anthropic's OAuth usage endpoint, using the token Claude Code already keeps: in the Keychain on macOS, read with `/usr/bin/security`, and in `<config dir>/.credentials.json` on Windows and Linux. Tokens are never stored, logged, or sent anywhere except `api.anthropic.com`. The app never refreshes tokens; Claude Code does that.
+- When a check fails, the newest numbers on hand (the last reading or Claude Code's own saved ones) are kept. Under 10 minutes old they are shown as they are. Older ones are dimmed with a note saying whether Anthropic couldn't be reached, is limiting usage checks or returned an error, and how old the numbers are. After a "too many requests" answer the app waits for the time Anthropic asks for (5 minutes if it gives none) before asking that account again, and "Updated" changes only when a check really succeeds.
 
 ## Using it
 
@@ -258,7 +267,7 @@ Claude Anchor can also route the Codex CLI (`codex`) and the Codex extension in 
 
 ## Command line (Windows and Linux)
 
-The `anchor` CLI is installed to `~/.claude-anchor/bin/anchor` (`%USERPROFILE%\.claude-anchor\bin\anchor.exe` on Windows). The installer does not add that folder to your PATH, so use the full path or add the folder yourself. The CLI and the tray app read and write the same files, so a change made in one shows in the other.
+The `anchor` CLI is installed to `~/.claude-anchor/bin/anchor` (`%USERPROFILE%\.claude-anchor\bin\anchor.exe` on Windows). The installer does not add that folder to your PATH, so use the full path or add the folder yourself. (On Windows the PATH gets `~\.claude-anchor\shim` instead, which holds only `claude.exe`.) The CLI and the tray app read and write the same files, so a change made in one shows in the other.
 
 ```
 anchor exec -- <program> [args...]    run a program routed for the current folder
@@ -271,12 +280,12 @@ anchor default <id>
 anchor rule list | add <folder> <account> [--overflow] | remove <folder>
 anchor editor on|off                  VS Code / Cursor integration
 anchor continue <account>             continue the last conversation on another account
-anchor install | uninstall            shell hook, binaries, editor integration
+anchor install | uninstall            binaries, routing hook (Windows: claude.exe shim on PATH), editor integration
 ```
 
 `anchor help` prints this list, and `anchor version` prints the version.
 
-`claude` is routed automatically in bash, zsh, fish, PowerShell and cmd.exe. In any other shell, run Claude through the CLI instead: `anchor exec -- claude`.
+`claude` is routed automatically in bash, zsh and fish on Linux, and in every shell on Windows (PowerShell, cmd.exe and Git Bash, through the shim). In any other shell, run Claude through the CLI instead: `anchor exec -- claude`.
 
 ## Settings reference
 
@@ -327,8 +336,10 @@ The macOS list above is the full set. Windows and Linux touch these paths instea
 **Windows**
 
 - `%USERPROFILE%\.claude-anchor\`: config, routes, usage history, `bin\anchor.exe` and `bin\claude-wrapper.exe`, and `accounts\`.
-- `Documents\PowerShell` and `Documents\WindowsPowerShell`: `Microsoft.PowerShell_profile.ps1` in each, with one marked line. Each profile is created if missing.
-- `HKCU\Software\Microsoft\Command Processor`, value `AutoRun`: a `doskey claude=…` macro for cmd.exe. An existing AutoRun value is kept and the macro is appended with ` & `. Uninstall removes only the macro.
+- `%USERPROFILE%\.claude-anchor\shim\claude.exe`: a copy of `anchor.exe` that routes `claude`. Old copies of replaced files are kept as `.old-<n>` only while a session still runs them.
+- `HKCU\Environment`, value `Path`: the shim folder is put first. The value keeps its type and any `%VARIABLES%`; nothing else in it changes. If it can't be read, the PATH is left alone and the installer says so. Uninstall removes only that entry. Other programs are told the environment changed.
+- `Documents\PowerShell` and `Documents\WindowsPowerShell`: `Microsoft.PowerShell_profile.ps1` in each, with one marked line, only where PowerShell's execution policy allows scripts (the profile is created if missing). Under Restricted or AllSigned the line is removed, and a file that held only that line is deleted. A profile that isn't UTF-8 (for example UTF-16) is left alone with a note. Your execution policy is never changed.
+- `HKCU\Software\Microsoft\Command Processor`, value `AutoRun`: only touched to remove the `doskey claude=…` macro that earlier versions added. Anything else in the value is kept.
 - `%APPDATA%\<editor>\User\settings.json` for VS Code, Cursor, Code - Insiders and VSCodium, if the file exists. Backup: `settings.json.anchor-backup`.
 - `%LOCALAPPDATA%\Claude Anchor\`: the per-user app install.
 - `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, a "Claude Anchor" value, when Start at login is on.
@@ -351,7 +362,7 @@ It removes the app, the `~/.zshrc` line and the editor settings for Claude and C
 irm https://raw.githubusercontent.com/SumithSB/claude-anchor/main/uninstall.ps1 | iex
 ```
 
-Removes the app, the PowerShell profile lines, the cmd.exe AutoRun macro and the editor setting. `~/.claude-anchor` is kept, and `~/.claude` is not touched.
+Removes the app, the `claude.exe` shim and its PATH entry (only ours), the PowerShell profile line, any leftover cmd.exe AutoRun macro and the editor setting. `~/.claude-anchor` is kept, and `~/.claude` is not touched. If a Claude session is still running through the shim, Windows keeps that one file until the session ends; delete `~/.claude-anchor/shim` afterwards.
 
 ### Linux
 

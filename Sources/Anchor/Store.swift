@@ -453,7 +453,16 @@ extension AppModel {
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         // `command` is a shell builtin, so the primary case unsets the var instead of using env -u.
         let env = t.configDirEnv.map { "CLAUDE_CONFIG_DIR=" + q($0) + " " } ?? "unset CLAUDE_CONFIG_DIR; "
-        let cmd = "cd \(q(cwd)) && \(env)command claude --resume \(q(sid))"
+        let claude = "\(env)command claude"
+        var run = "\(claude) --resume \(q(sid))"
+        // Another organization can't reuse this conversation's thinking, so summarise it there before resuming.
+        func org(_ a: Account?) -> String? {
+            a.flatMap { (Self.claudeJSON(for: $0)["oauthAccount"] as? [String: Any])?["organizationUuid"] as? String }
+        }
+        if let from = org(account(s.accountID)), let to = org(t), from != to {
+            run = "{ echo \(q("Summarising the conversation for \(t.name)…")); \(claude) -p --resume \(q(sid)) /compact >/dev/null 2>&1; \(run); }"
+        }
+        let cmd = "cd \(q(cwd)) && \(run)"
         let esc = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         overflowSuggestion = nil
         let ok = cwdOK ? "Continuing on \(t.name). Close the old session so the two don't drift apart."

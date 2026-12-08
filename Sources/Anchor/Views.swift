@@ -319,7 +319,7 @@ private struct RoundedWindow: NSViewRepresentable {
     // MARK: header
 
     private var routingText: String {
-        let n = accts.count
+        let n = accts.filter { !$0.pending }.count   // never-signed-in accounts aren't routed
         return "Routing \(n) \(n == 1 ? "account" : "accounts")"
     }
 
