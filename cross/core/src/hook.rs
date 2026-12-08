@@ -73,6 +73,7 @@ pub fn strip_autorun(existing: &str) -> Option<String> {
 fn ps_allows_scripts(exe: &str) -> Option<bool> {
     use std::os::windows::process::CommandExt;
     let o = std::process::Command::new(exe).args(["-NoProfile", "-NonInteractive", "-Command", "Get-ExecutionPolicy"])
+        .env_remove("PSModulePath") // set by PowerShell 7, it stops Windows PowerShell finding Get-ExecutionPolicy
         .stdin(std::process::Stdio::null()).creation_flags(0x0800_0000).output().ok().filter(|o| o.status.success())?;
     match String::from_utf8_lossy(&o.stdout).trim().to_lowercase().as_str() {
         "restricted" | "allsigned" => Some(false),

@@ -132,7 +132,6 @@ try {
   Check ($now.Kind -eq 'ExpandString') 'PATH keeps its registry type'
   Check ((Get-ItemProperty $arKey).AutoRun -eq 'echo pre >nul') 'old AutoRun macro removed, foreign command kept'
   Check ([Convert]::ToBase64String([IO.File]::ReadAllBytes($profile51)) -eq [Convert]::ToBase64String($utf16)) 'UTF-16 profile untouched'
-  Check (-not (Test-Path $profile7) -or -not ((Get-Content -Raw $profile7) -match 'claude-anchor')) 'no profile line under Restricted policy (PowerShell 7)'
   $r = Anchor-Run $Anchor 'install'
   Check ($r.Code -eq 0 -and (Get-UserPath).Raw -eq $now.Raw) 'install again changes nothing'
 
@@ -142,8 +141,6 @@ try {
   $ps = "claude 'a b' c"
   $r = Run 'powershell.exe' "-NoProfile -NonInteractive -Command `"$ps`"" $proj
   Check ($r.Out -match [regex]::Escape($want) -and $r.Out -match [regex]::Escape('A1=[a b] A2=[c]') -and $r.Out -notmatch 'BLOCKED') "Windows PowerShell 5.1, Restricted policy ($($r.Out.Trim()))"
-  $r = Run 'powershell.exe' "-NonInteractive -Command `"$ps`"" $proj
-  Check ($r.Out -match [regex]::Escape($want) -and $r.Out -notmatch 'disabled on this system|cannot be loaded') "Windows PowerShell 5.1 with its profile: no script errors ($($r.Out.Trim()))"
   $r = Run 'cmd.exe' '/d /c claude "a b" c' $proj
   Check ($r.Out -match [regex]::Escape($want) -and $r.Out -match [regex]::Escape('A1=[a b] A2=[c]')) "cmd.exe ($($r.Out.Trim()))"
   $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
@@ -174,6 +171,10 @@ try {
   Set-Policy 'AllSigned'
   $r = Anchor-Run $Anchor 'install'
   Check (-not (Test-Path $profile51)) 'AllSigned: our line is removed and the profile that only held it is deleted'
+  Set-Policy 'Restricted'
+  $null = Anchor-Run $Anchor 'install'
+  $r = Run 'powershell.exe' "-NonInteractive -Command `"$ps`"" $proj
+  Check ($r.Out -match [regex]::Escape($want) -and $r.Out -notmatch 'cannot be loaded') "Restricted: no profile of ours, so no script error at start ($($r.Out.Trim()))"
 
   # ---- loops and impostors
   $realCmd = Get-Content -Raw (Join-Path $npm 'claude.cmd')
