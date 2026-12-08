@@ -18,7 +18,7 @@ const USAGE: &str = "Claude Anchor: routes Claude Code to the right account per 
   anchor rule list | add <folder> <account> [--overflow] | remove <folder>
   anchor editor on|off                  VS Code / Cursor integration
   anchor continue <account>             continue the last conversation on another account
-  anchor install | uninstall            shell hook, binaries, editor integration";
+  anchor install | uninstall            binaries, routing hook (Windows: claude.exe shim on PATH), editor integration";
 
 type R = Result<(), String>;
 
@@ -26,15 +26,22 @@ fn main() {
     let args: Vec<OsString> = std::env::args_os().collect();
     let stem = args.first().and_then(|a| Path::new(a).file_stem()).map(|s| s.to_string_lossy().to_lowercase());
     if stem.as_deref() == Some("claude-wrapper") { std::process::exit(exec::run(args[1..].to_vec())); }
+    if stem.as_deref() == Some("claude") && in_shim_folder() { std::process::exit(exec::run_shim(args[1..].to_vec())); }
     if args.get(1).is_some_and(|a| a == "exec") {
-        let skip = if args.get(2).is_some_and(|a| a == "--") { 3 } else { 2 };
-        std::process::exit(exec::run(args.get(skip..).unwrap_or_default().to_vec()));
+        let pause = args.get(2).is_some_and(|a| a == "--pause");
+        let skip = 2 + usize::from(pause) + usize::from(args.get(2 + usize::from(pause)).is_some_and(|a| a == "--"));
+        std::process::exit(exec::run_with(args.get(skip..).unwrap_or_default().to_vec(), pause, vec![]));
     }
     let args: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
     if let Err(e) = run(&args) {
         eprintln!("anchor: {e}");
         std::process::exit(1);
     }
+}
+
+/// Is this program the copy of anchor.exe named claude.exe in <anchor>/shim?
+fn in_shim_folder() -> bool {
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| anchor_core::paths::same_path(d, &Paths::get().shim()))).unwrap_or(false)
 }
 
 fn load() -> Store {
@@ -197,14 +204,20 @@ fn continue_on(target: &str) -> R {
     Ok(())
 }
 
+fn report(r: &hook::Report) {
+    for n in &r.notes { eprintln!("Note: {n}"); }
+    for w in &r.warnings { eprintln!("Warning: {w}"); }
+}
+
 fn install() -> R {
     let mut s = load();
     let me = std::env::current_exe().map_err(|e| format!("Couldn't find this program: {e}."))?;
     hook::install_binaries(&s.paths, &me)?;
     println!("Installed {}", s.paths.bin().display());
-    let changed = hook::install_hook(&s.paths)?;
-    if changed.is_empty() { println!("Shell hook already in place."); }
-    for f in changed { println!("Added the hook to {}", f.display()); }
+    let r = hook::install_hook(&s.paths)?;
+    if r.changed.is_empty() { println!("Shell hook already in place."); }
+    for f in &r.changed { println!("Updated {}", f.display()); }
+    report(&r);
     // Editors are optional: a settings file we can't edit mustn't fail the install.
     if editor::settings_files(&s.paths).iter().any(|f| f.exists()) {
         match s.set_editor_integration(true) {
@@ -218,7 +231,9 @@ fn install() -> R {
 
 fn uninstall() -> R {
     let mut s = load();
-    for f in hook::uninstall_hook(&s.paths)? { println!("Removed the hook from {}", f.display()); }
+    let r = hook::uninstall_hook(&s.paths)?;
+    for f in &r.changed { println!("Removed {}", f.display()); }
+    report(&r);
     if s.set_editor_integration(false).is_ok() { println!("Editor integration off."); }
     println!("Left {} in place; delete it to remove your accounts and settings.", s.paths.anchor.display());
     Ok(())

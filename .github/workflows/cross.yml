@@ -2,7 +2,7 @@ name: cross
 
 on:
   push:
-    branches: [main, "claude/**", cross-platform]
+    branches: [main, "claude/**", "feat/**", cross-platform]
   pull_request:
 
 jobs:
@@ -50,34 +50,43 @@ jobs:
           target/debug/anchor uninstall
           test ! -e "$HOME/.config/fish/conf.d/claude-anchor.fish"
 
-      - name: Smoke (PowerShell)
+      - name: Build release anchor.exe
         if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          cargo build -p anchor-core
-          # Must not need the Visual C++ runtime (see cross/.cargo/config.toml).
-          if (Select-String -Path target\debug\anchor.exe -Pattern 'VCRUNTIME140.dll' -SimpleMatch -Quiet) { Write-Error 'anchor.exe depends on VCRUNTIME140.dll'; exit 1 }
-          target\debug\anchor.exe install
-          $t = pwsh -Command "(Get-Command claude).CommandType"
-          $t
-          if ($t -ne 'Function') { exit 1 }
+        run: cargo build -p anchor-core --release
 
-      - name: Smoke (cmd.exe AutoRun)
+      - name: Upload anchor.exe for the ARM smoke test
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: anchor-windows-x64
+          path: cross/target/release/anchor.exe
+
+      - name: Smoke (no VC++ runtime)
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $key = 'HKCU:\Software\Microsoft\Command Processor'
-          New-Item -Force $key | Out-Null
-          Set-ItemProperty $key AutoRun 'echo pre >nul'
-          target\debug\anchor.exe install
-          $v = (Get-ItemProperty $key).AutoRun
-          $v
-          if ($v -notlike 'echo pre >nul & doskey claude=*anchor.exe" exec -- claude $* 2>nul') { exit 1 }
-          if ((cmd /c echo ok) -ne 'ok') { Write-Error 'AutoRun broke cmd'; exit 1 }
-          target\debug\anchor.exe install
-          if ((Get-ItemProperty $key).AutoRun -ne $v) { Write-Error 'install is not idempotent'; exit 1 }
-          target\debug\anchor.exe uninstall
-          if ((Get-ItemProperty $key).AutoRun -ne 'echo pre >nul') { Write-Error 'uninstall must keep the existing command'; exit 1 }
+          # Must not need the Visual C++ runtime (see cross/.cargo/config.toml).
+          if (Select-String -Path target\release\anchor.exe -Pattern 'VCRUNTIME140.dll' -SimpleMatch -Quiet) { Write-Error 'anchor.exe depends on VCRUNTIME140.dll'; exit 1 }
+
+      - name: Smoke (PATH shim, profiles, install, update, uninstall)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        working-directory: .
+        run: .github/scripts/windows-smoke.ps1 -Anchor cross/target/release/anchor.exe -InstallScript install.ps1 -RequireGitBash
+
+  # The x64 build, run through Windows 11 on ARM's emulation: what an ARM PC gets from the release.
+  windows-arm:
+    needs: test
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: anchor-windows-x64
+          path: arm
+      - name: Smoke (x64 anchor.exe under emulation)
+        shell: pwsh
+        run: .github/scripts/windows-smoke.ps1 -Anchor arm/anchor.exe -InstallScript install.ps1
 
   tray:
     strategy:

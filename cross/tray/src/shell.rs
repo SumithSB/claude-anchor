@@ -131,6 +131,7 @@ fn put(win: &WebviewWindow, wa: (f64, f64, f64, f64), x: f64, y: f64) {
 }
 
 fn reveal(win: &WebviewWindow) {
+    crate::sync_config(win.app_handle()); // the CLI may have changed accounts since it was last shown
     let _ = win.show();
     let _ = win.set_focus();
 }

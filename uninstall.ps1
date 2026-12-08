@@ -6,11 +6,13 @@ function Uninstall-ClaudeAnchor {
   $ahome = if ($env:CLAUDE_ANCHOR_HOME) { $env:CLAUDE_ANCHOR_HOME } else { Join-Path $HOME '.claude-anchor' }
 
   Step 'Quitting Claude Anchor'
-  Get-Process claude-anchor -ErrorAction SilentlyContinue | Stop-Process -Force
+  $old = @(Get-Process claude-anchor -ErrorAction SilentlyContinue)
+  if ($old.Count -gt 0) { $old | Stop-Process -Force -ErrorAction SilentlyContinue; $old | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue }
 
   $anchor = Join-Path $ahome 'bin\anchor.exe'
   if (Test-Path $anchor) {
-    Step 'Removing the PowerShell profile line and editor integration'
+    # Removes the claude.exe shim and its PATH entry (only ours), the old cmd.exe AutoRun macro, our PowerShell profile line and the editor setting.
+    Step 'Removing the claude shim, the shell hooks and editor integration'
     & $anchor uninstall
   }
 

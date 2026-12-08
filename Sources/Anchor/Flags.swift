@@ -162,47 +162,64 @@ enum FlagArt {
     @State private var draft = ""
     @State private var flagFor: String?
     @State private var removing: Account?
-    @State private var signOut = false
+    @State private var signOut: Tool?
     @State private var adding = false
     @State private var newName = ""
     @State private var newFlag = SignalFlag.a
     @State private var showNewFlags = false
+    @State private var newTool = Tool.claude
 
-    private var used: Set<SignalFlag> { Set(model.accounts.map(\.flag)) }
+    private func used(_ t: Tool) -> Set<SignalFlag> { Set(model.config.accounts(t).map(\.flag)) }
 
     var body: some View {
         PaneScaffold(title: "Accounts") {
+            if adding { PaneSection(title: "New account") { addForm.padding(.vertical, 10) } }
             // Inline, not a sheet or dialog: those open a second window, and the menu bar window closes when it loses focus.
             if let a = removing {
                 PaneSection(title: "Remove \(a.name)") { RemoveForm(account: a) { removing = nil }.id(a.id).padding(.vertical, 10) }
             }
-            if signOut {
-                PaneSection(title: "Sign out of Claude Code?") {
+            if let t = signOut {
+                PaneSection(title: t == .codex ? "Sign out of Codex?" : "Sign out of Claude Code?") {
                     HStack {
                         Spacer()
-                        Button("Cancel") { signOut = false }
-                        Button("Sign out", role: .destructive) { model.signOutPrimary(); signOut = false }
+                        Button("Cancel") { signOut = nil }
+                        Button("Sign out", role: .destructive) {
+                            if t == .codex { model.signOutCodexPrimary() } else { model.signOutPrimary() }
+                            signOut = nil
+                        }
                     }.controlSize(.small).padding(.vertical, 10)
                 }
             }
-            PaneSection(title: "Signed in", footer: "New sessions start on the default account. Use ⋯ to rename, change the flag or reorder.") {
+            PaneSection(title: model.codexAccounts.isEmpty ? "Signed in" : "Claude", footer: "New sessions start on the default account. Use ⋯ to rename, change the flag or reorder.") {
                 ForEach(Array(model.accounts.enumerated()), id: \.element.id) { i, a in
                     if i > 0 { RowDivider() }
                     row(a, index: i)
                 }
-                if !adding {
-                    RowDivider()
-                    Button {
-                        newName = ""; newFlag = SignalFlag.allCases.first { !used.contains($0) } ?? .a; adding = true
-                    } label: {
-                        Label("Add account", systemImage: "plus").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Clay.accentText)
-                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
+                if !adding { RowDivider(); addRow(.claude) }
+            }
+            if !model.codexAccounts.isEmpty || model.codexInstalled {
+                PaneSection(title: "Codex") {
+                    ForEach(Array(model.codexAccounts.enumerated()), id: \.element.id) { i, a in
+                        if i > 0 { RowDivider() }
+                        row(a, index: i)
                     }
-                    .buttonStyle(.plain)
+                    if !adding {
+                        if !model.codexAccounts.isEmpty { RowDivider() }
+                        addRow(.codex)
+                    }
                 }
             }
-            if adding { PaneSection(title: "New account") { addForm.padding(.vertical, 10) } }
         }
+    }
+
+    private func addRow(_ t: Tool) -> some View {
+        Button {
+            newName = ""; newTool = t; newFlag = SignalFlag.allCases.first { !used(t).contains($0) } ?? .a; adding = true
+        } label: {
+            Label("Add account", systemImage: "plus").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Clay.accentText)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func row(_ a: Account, index i: Int) -> some View {
@@ -238,32 +255,40 @@ enum FlagArt {
                 Button("Rename") { draft = a.name; editing = a.id }
                 Button("Change flag") { flagFor = a.id }
                 Button("Sign in again") { model.signIn(a.id) }
-                if i > 0 { Button("Move up") { model.moveAccounts(fromOffsets: [i], toOffset: i - 1) } }
-                if i < model.accounts.count - 1 { Button("Move down") { model.moveAccounts(fromOffsets: [i], toOffset: i + 2) } }
+                if a.kind == .claude, i > 0 { Button("Move up") { model.moveAccounts(fromOffsets: [i], toOffset: i - 1) } }
+                if a.kind == .claude, i < model.accounts.count - 1 { Button("Move down") { model.moveAccounts(fromOffsets: [i], toOffset: i + 2) } }
                 Divider()
-                if a.isPrimary { Button("Sign out") { signOut = true } }
-                else { Button("Remove \(a.name)", role: .destructive) { removing = a } }
+                if a.isPrimary { Button("Sign out") { signOut = a.kind } }
+                else { Button("Remove \(a.name)", role: .destructive) { removing = a }
+                    .disabled(a.kind == .codex && model.codexAccounts.count < 2) }
             }
         }
         .padding(.vertical, 9)
         .popover(isPresented: Binding(get: { flagFor == a.id }, set: { if !$0 { flagFor = nil } })) {
-            FlagGrid(flag: Binding(get: { a.flag }, set: { model.setFlag(a.id, $0); flagFor = nil }), used: used)
+            FlagGrid(flag: Binding(get: { a.flag }, set: { model.setFlag(a.id, $0); flagFor = nil }), used: used(a.kind))
         }
     }
 
     private var addForm: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Seg(label: "Tool", options: [("Claude", Tool.claude), ("Codex", Tool.codex)],
+                selection: Binding(get: { newTool }, set: { t in
+                    newTool = t
+                    if used(t).contains(newFlag) { newFlag = SignalFlag.allCases.first { !used(t).contains($0) } ?? newFlag }
+                }),
+                fill: true, isEnabled: { $0 == .claude || model.codexInstalled })
+            if !model.codexInstalled { Text("Install Codex first").font(.system(size: 11)).foregroundStyle(.secondary) }
             HStack {
                 TextField("Account name", text: $newName).textFieldStyle(.roundedBorder)
                 Button { showNewFlags = true } label: { FlagView(flag: newFlag, size: 16) }.buttonStyle(.borderless)
-                    .popover(isPresented: $showNewFlags) { FlagGrid(flag: Binding(get: { newFlag }, set: { newFlag = $0; showNewFlags = false }), used: used) }
+                    .popover(isPresented: $showNewFlags) { FlagGrid(flag: Binding(get: { newFlag }, set: { newFlag = $0; showNewFlags = false }), used: used(newTool)) }
                     .accessibilityLabel("Flag \(newFlag.letter), change")
             }
             HStack {
                 Button("Cancel") { adding = false }
                 Spacer()
                 Button("Sign in with browser") {
-                    model.addAccount(name: newName.trimmingCharacters(in: .whitespaces), flag: newFlag)
+                    model.addAccount(name: newName.trimmingCharacters(in: .whitespaces), flag: newFlag, tool: newTool)
                     adding = false
                 }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty).keyboardShortcut(.defaultAction)
             }
@@ -278,7 +303,7 @@ enum FlagArt {
     @State private var target = ""
 
     var body: some View {
-        let others = model.accounts.filter { $0.id != account.id }
+        let others = model.config.accounts(account.kind).filter { $0.id != account.id }
         VStack(alignment: .leading, spacing: 10) {
             Text("Its config folder moves to the Trash. Usage already logged stays in your history.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -289,10 +314,10 @@ enum FlagArt {
                 Spacer()
                 Button("Cancel", action: done)
                 Button("Remove \(account.name)", role: .destructive) { model.removeAccount(account.id, reassignTo: target); done() }
-                    .disabled(target.isEmpty && !others.isEmpty)
+                    .disabled(target.isEmpty && (!others.isEmpty || account.kind == .codex))
             }
         }
         .controlSize(.small)
-        .onAppear { target = others.contains { $0.id == model.config.defaultID } ? model.config.defaultID : (others.first?.id ?? "") }
+        .onAppear { target = others.contains { $0.id == model.config.defaultID(account.kind) } ? model.config.defaultID(account.kind) : (others.first?.id ?? "") }
     }
 }

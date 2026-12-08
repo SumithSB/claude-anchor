@@ -2,6 +2,42 @@
 
 All notable changes to Claude Anchor are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0] - 2026-12-08
+
+### Added
+
+- **Codex accounts (macOS).** Add ChatGPT accounts for the Codex CLI next to your Claude accounts. Codex accounts have their own default and folder rules, switched with **Claude | Codex** above the harbor.
+- **`codex` is routed by folder** in zsh, the same way `claude` is. `anchor-which --codex` shows which account `codex` would use in a folder.
+- **Codex limits and usage** from Codex's own session files on this Mac. The app makes no network call for Codex. Limits update when Codex runs on that account.
+- **VS Code and Cursor, opt-in.** A setting makes the Codex extension use the Codex default account. It applies after you reload the window. Folder rules don't apply inside VS Code.
+- **Rate-limit back-off.** When Anthropic answers a usage check with "too many requests", the app waits for the time it asks for (5 minutes if none is given, between 30 seconds and 1 hour) before asking that account again, including on a manual refresh. A fresh sign-in is not held back by the old login's wait. Tokens are never stored for this.
+- **Windows: `claude` is routed in every shell.** The installer puts a small `claude.exe` in `~/.claude-anchor/shim` and puts that folder first on your user PATH. PowerShell, cmd.exe and Git Bash reach the right account without a profile script, so PowerShell's Restricted execution policy no longer matters. Tested on Windows x64 and ARM CI machines with a stand-in `claude`, not yet on a real PC.
+- **Windows on ARM** is accepted by the installer (Windows 11 runs the x64 build through emulation), and 32-bit PowerShell on 64-bit Windows is recognized. The installer writes a log to `%TEMP%\claude-anchor-install.log`, waits for the old app to quit, and warns if another `claude` earlier on the PATH would win.
+
+### Changed
+
+- **macOS and Windows: the header counts accounts that are signed in.** "Routing 3 accounts" no longer includes an account that was added but never signed in.
+- **A failed limits check no longer dims a recent reading.** If the newest numbers (the last reading or Claude Code's own saved ones) are under 10 minutes old, they are shown as they are, with no warning. Older ones stay dimmed with a note that says what went wrong and how old the numbers are: "Couldn't reach Anthropic", "Anthropic is limiting usage checks" or "Anthropic's usage service returned an error". "Updated" moves only when a check really succeeds.
+- **macOS: a quieter dial.** After a failed check, window focus and the pop-out timer no longer ask again straight away: automatic checks wait at least 30 seconds after the last attempt. The refresh button is not limited.
+- **macOS: waits for the network after wake.** A check made right after the Mac wakes waits for Wi-Fi to come back instead of failing at once.
+- **Windows and Linux: the tray picks up changes made with the `anchor` command.** Removing an account or adding a rule in a terminal now shows in the tray, instead of the tray writing the old list back on its next save.
+- **Windows: sign-in opens a console window** that shows Claude Code's link and prompts and stays open, with the exit code, if sign-in fails. Cancel ends Claude Code too.
+- **Windows: finding `claude`.** The app looks in the usual install folders, then along your PATH in order, and accepts only `claude.exe`, `claude.cmd` and `claude.bat`. npm's extensionless script and `claude.ps1` are never used, so a Restricted execution policy can't block it. The old cmd.exe AutoRun macro is removed when you update. The PowerShell profile line is kept only where PowerShell is allowed to run scripts, and a profile that only held that line is deleted.
+- Uninstall removes the Codex setting from VS Code and Cursor, but only when it points at Claude Anchor's Codex wrapper. Codex account folders are kept, like `~/.claude-anchor`.
+
+### Fixed
+
+- Codex keyring-backed logins are checked with `codex login status` when no sign-in file exists.
+- Signing out of the primary Codex account clears its displayed identity.
+
+### Security
+
+- Symlinked Codex account folders cannot be removed, preventing logout or credential deletion in another folder.
+- Removing a Codex account signs it out and deletes its sign-in file before the folder goes to the Trash, so no refresh token ends up there.
+- Only token counts, the folder and the model are kept from Codex's session files. Conversation text is never stored.
+- Codex sign-in tokens never leave `auth.json`. The app shows only the email, plan and account ID.
+- A Codex account folder links only `config.toml`, `AGENTS.md`, `skills`, `rules` and `hooks.json` from `~/.codex`. Logins and history are never shared.
+
 ## [0.6.3] - 2026-11-09
 
 ### Fixed
