@@ -331,7 +331,8 @@ private struct AccentKey: Hashable { let accent: String? }
     private var statusText: String {
         let n = accts.filter { !$0.pending }.count   // never-signed-in accounts aren't routed
         let t = model.lastRefreshedText
-        return "\(n) \(n == 1 ? "account" : "accounts")" + (t.isEmpty ? "" : " · " + t.prefix(1).lowercased() + t.dropFirst())
+        let short = t.hasPrefix("Updated ") ? String(t.dropFirst(8)) : t.prefix(1).lowercased() + t.dropFirst()
+        return "\(n) \(n == 1 ? "account" : "accounts")" + (t.isEmpty ? "" : " · " + short)
     }
 
     private var statusDot: Color {

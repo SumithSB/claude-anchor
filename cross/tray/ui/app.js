@@ -1,4 +1,4 @@
-// Claude Anchor tray UI. Port of Sources/Anchor/Views.swift + Flags.swift (AccountsPane). Vanilla JS, no framework.
+// Anchor tray UI. Port of Sources/Anchor/Views.swift + Flags.swift (AccountsPane). Vanilla JS, no framework.
 import { flagSVG, anchorSVG, FLAGS } from "./flags.js";
 import { createHarbor } from "./harbor.js";
 
@@ -8,7 +8,10 @@ const REPO = "https://github.com/SumithSB/claude-anchor";
 const CLI_DOCS = "https://docs.anthropic.com/en/docs/claude-code/setup";
 
 let state = null;
-let view = "home"; // home | accounts | rules | settings
+// The Settings window loads this page too; Rust sets __ANCHOR_SECTION there.
+const IN_SETTINGS = typeof window.__ANCHOR_SECTION === "string";
+let view = IN_SETTINGS ? window.__ANCHOR_SECTION : "home"; // home | general | appearance | accounts | rules | about
+if (IN_SETTINGS) document.body.classList.add("page");
 const ui = { showAll: false, picked: null, doneId: null, rename: null, adding: false, newName: "", newFlag: "a", localPin: false, pinned: null };
 let pendingRender = false;
 
@@ -48,7 +51,7 @@ const isFresh = (id) => {
 const freshAccounts = () => accounts().filter((a) => !a.pending && a.id !== state.config.defaultID && isFresh(a.id));
 const activeIsFresh = () => !!active() && isFresh(active().id);
 const peak = (l) => Math.max(l?.fiveHour?.percent ?? 0, l?.weekly?.percent ?? 0);
-const levelColor = (p) => (p >= 90 ? "var(--limit)" : p >= 75 ? "var(--amber)" : "var(--fresh)");
+const levelColor = (p) => (p >= 90 ? "var(--limit)" : p >= 75 ? "var(--amber)" : "var(--meter)");
 const level = (p) => (p >= 90 ? "crit" : p >= 75 ? "warn" : "ok");
 const trashWord = () => (state.platform === "windows" ? "Recycle Bin" : "Trash");
 const abbreviate = (p) => {
@@ -70,6 +73,32 @@ function resetText(w) {
   if (s < 86400) { const m = Math.floor(s / 60); return m >= 60 ? `Resets in ${Math.floor(m / 60)}h ${m % 60}m` : `Resets in ${m}m`; }
   return "Resets " + new Date(t).toLocaleDateString(undefined, { weekday: "short" });
 }
+// "Resets 14:40" today, "Resets Wed 09:00" later; the countdown goes in the tooltip.
+function clockReset(w) {
+  const t = resetAt(w);
+  if (isNaN(t)) return "";
+  if (t <= Date.now()) return "Resets now";
+  const d = new Date(t), time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? `Resets ${time}` : `Resets ${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+}
+
+// ---------- appearance: system accent unless the user picked one (same presets as the macOS app)
+const ACCENTS = { teal: ["#0B6E77", "#3FB5BF"], indigo: ["#4F46E5", "#8B85FF"], purple: ["#8E44AD", "#C58BE0"], pink: ["#C2185B", "#F27AA8"], orange: ["#B9583A", "#EB9475"], graphite: ["#545458", "#AEAEB2"] };
+const darkMQ = matchMedia("(prefers-color-scheme: dark)");
+let appliedTheme;
+function applyAppearance() {
+  const c = state.config, dark = darkMQ.matches;
+  const fallback = state.platform === "windows" ? (dark ? "#4CC2FF" : "#0067C0") : (dark ? "#78AEED" : "#3584E4");
+  const a = c.accent?.startsWith("#") ? c.accent : ACCENTS[c.accent] ? ACCENTS[c.accent][dark ? 1 : 0] : state.systemAccent || fallback;
+  document.documentElement.style.setProperty("--accent", a);
+  // Light accents (dark-mode presets, Windows' dark-mode blue) take dark text, as Windows does.
+  const n = parseInt(a.slice(1), 16), lum = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  document.documentElement.style.setProperty("--accent-ink", lum > 0.6 ? "#000000" : "#FFFFFF");
+  const t = c.theme || null;
+  if (t !== appliedTheme) { appliedTheme = t; window.__TAURI__.window?.getCurrentWindow?.().setTheme?.(t)?.catch?.(() => {}); }
+}
+darkMQ.addEventListener("change", () => state && (applyAppearance(), render()));
+
 function countdown(id) {
   const w = state.limits[id]?.fiveHour, t = resetAt(w);
   if (!w || isNaN(t)) return null;
@@ -143,12 +172,13 @@ function ring(title, w, stale) {
 // ---------- home
 function headerHTML() {
   const n = accounts().filter((a) => !a.pending).length, old = isOutdated(); // accounts that never signed in aren't routed to
-  const pinned = state.pinned ?? ui.localPin;
+  const pinned = state.pinned ?? ui.localPin, t = lastRefreshedText();
+  const dot = state.isRefreshing || state.lastRefreshed == null ? "var(--text2)" : old ? "var(--amber)" : "var(--fresh)";
   return `<div class="head pane-head" style="padding:0" data-tauri-drag-region>
     <div class="mark" data-tauri-drag-region>${anchorSVG(14, 16, "currentColor", 1.8)}</div>
-    <div class="titles" data-tauri-drag-region><div class="t1 trunc" data-tauri-drag-region>Claude Anchor</div>
-      <div class="t2 trunc" data-tauri-drag-region>Routing ${n} ${n === 1 ? "account" : "accounts"}</div>
-      <div class="t3 trunc ${old ? "old" : ""}" data-tauri-drag-region>${lastRefreshedText()}</div></div>
+    <div class="titles" data-tauri-drag-region><div class="t1 trunc" data-tauri-drag-region>Anchor</div>
+      <div class="t2 trunc ${old ? "old" : ""}" data-tauri-drag-region style="${old ? "color:var(--amber)" : ""}"><i class="dot" style="background:${dot}"></i>${n} ${n === 1 ? "account" : "accounts"} · ${esc(t.replace(/^Updated /, "").replace(/^./, (c) => c.toLowerCase()))}</div></div>
+    ${state.updateAvailable ? `<button class="upill" data-a="openSettings" data-v="about" title="Anchor ${esc(state.latestVersion)} is available">Update ${esc(state.latestVersion)}</button>` : ""}
     <button class="ibtn" data-a="pin" aria-pressed="${pinned}" aria-label="Keep window open" title="${pinned ? "Unpin window" : "Keep window open"}">${ic("pin", 13)}</button>
     <button class="ibtn ${state.isRefreshing ? "spin" : ""}" data-a="refresh" aria-label="Refresh limits" title="Refresh limits" ${state.isRefreshing ? "disabled" : ""}>${ic("refresh", 13)}</button></div>`;
 }
@@ -234,19 +264,65 @@ function continueCard() {
     <div class="row">${ic("folder", 13)}<span class="trunc sp" style="font-size:12.5px;font-weight:500" title="${esc(s.cwd)}">${esc(abbreviate(s.cwd))}</span>${src ? `${flag(src.flag, 11)}<span class="trunc muted" style="max-width:110px;font-size:12px">on ${esc(src.name)}</span>` : ""}</div>${body}</div>`;
 }
 
+// Default account first, expanded with its limits; the others one line each with Anchor to switch.
+function meter(title, w, stale) {
+  const p = Math.min(100, Math.max(0, w?.percent ?? 0));
+  return `<div class="meter" role="img" aria-label="${title} limit, ${Math.round(p)} percent used. ${esc(resetText(w))}"><div class="top"><span>${title}</span><b style="${p >= 75 ? `color:${levelColor(p)}` : ""}">${Math.round(p)}%</b></div>
+    <div class="trk"><i style="width:${p > 0 ? `max(4px,${p}%)` : "0"};background:${levelColor(p)}"></i></div><div class="rs" title="${esc(resetText(w))}">${esc(clockReset(w) + (stale ? " · cached" : ""))}</div></div>`;
+}
+function accountList() {
+  const def = state.config.defaultID, list = [...accounts().filter((a) => a.id === def), ...accounts().filter((a) => a.id !== def)];
+  return `<div class="alist">${list.map((a) => {
+    const l = state.limits[a.id];
+    if (a.id === def) {
+      const sub = ["Default", a.plan && cap(a.plan), a.email].filter(Boolean).join(" · ");
+      let body;
+      if (a.pending) body = state.signingIn.includes(a.id)
+        ? `<div class="row"><span class="spinner"></span><span class="muted">Finish signing in in your browser</span><button class="btn small ghost" data-a="cancelSignIn" data-id="${esc(a.id)}">Cancel</button></div>`
+        : `<div class="row"><span class="muted sp">Not signed in yet.</span><button class="btn small" data-a="signIn" data-id="${esc(a.id)}">Sign in with browser</button></div>`;
+      else if (!l) body = `<div class="row"><span class="spinner"></span><span class="muted">Checking limits…</span></div>`;
+      else if (l.error) body = `<div class="row"><span class="muted sp">${esc(l.error)}</span>${l.needsSignIn ? `<button class="btn small ghost" data-a="signIn" data-id="${esc(a.id)}">Sign in again</button>` : ""}</div>`;
+      else body = `<div class="meters">${meter("5-hour", l.fiveHour, l.stale)}${meter("Week", l.weekly, l.stale)}</div>${l.note ? `<div class="row"><span class="sub sp">${esc(l.note)}</span>${l.needsSignIn ? `<button class="btn small ghost" data-a="signIn" data-id="${esc(a.id)}">Sign in again</button>` : ""}</div>` : ""}`;
+      return `<div class="adef"><div class="row" style="gap:10px">${flag(a.flag, 16)}<div class="sp" style="line-height:1.25"><div class="row" style="gap:5px"><b class="trunc">${esc(a.name)}</b><span style="color:var(--accent)" role="img" aria-label="Default account">${anchorSVG(9, 11, "currentColor", 2)}</span></div><div class="sub trunc">${esc(sub)}</div></div></div>${body}</div>`;
+    }
+    let sub;
+    if (a.pending) sub = "Not signed in";
+    else if (isFresh(a.id)) sub = `<span style="color:var(--fresh);font-weight:500">Fresh · full 5-hour window</span>`;
+    else if (l && !l.error) {
+      const worst = peak(l), txt = [l.fiveHour && `5h ${Math.round(l.fiveHour.percent)}%`, l.weekly && `week ${Math.round(l.weekly.percent)}%`].filter(Boolean).join(" · ") + (l.stale ? " · cached" : "");
+      sub = worst >= 75 ? `<span style="color:${levelColor(worst)}">${esc(txt)}</span>` : esc(txt);
+    } else sub = esc(l?.error || "");
+    const btn = a.pending
+      ? `<button class="btn small ghost" data-a="signIn" data-id="${esc(a.id)}" ${state.signingIn.includes(a.id) ? "disabled" : ""}>${state.signingIn.includes(a.id) ? "Signing in…" : "Sign in"}</button>`
+      : `<button class="btn small ghost" data-a="anchorAt" data-id="${esc(a.id)}" title="Make ${esc(a.name)} the default" aria-label="Anchor at ${esc(a.name)}">Anchor</button>`;
+    return `<div class="aoth">${flag(a.flag, 14)}<div class="sp" style="line-height:1.3"><div class="nm trunc">${esc(a.name)}</div><div class="sub trunc">${sub}</div></div>${btn}</div>`;
+  }).join("")}</div>`;
+}
+const seenVersion = () => localStorage.getItem("lastSeenVersion");
+function whatsNew() {
+  if (seenVersion() == null) { localStorage.setItem("lastSeenVersion", state.version); return ""; }
+  if (seenVersion() === state.version) return "";
+  return `<div class="card row" style="padding:12px;align-items:flex-start"><div class="sp" style="display:flex;flex-direction:column;gap:6px"><b style="font-size:12.5px">New in ${esc(state.version)}</b>
+    <button class="link" style="text-align:left" data-a="url" data-url="${REPO}/releases/tag/v${esc(state.version)}">Read the release notes</button></div>
+    <button class="xbtn" data-a="dismissNew" aria-label="Dismiss what's new" title="Dismiss">${ic("x", 10)}</button></div>`;
+}
+
 function homeHTML() {
   let mid;
   if (!state.cliInstalled) mid = emptyState("Claude Code isn't installed.", "Install it, then reopen this menu.", "Open install guide", "openCli") + alertHTML();
-  else if (!accounts().length) mid = emptyState("Add an account to start", "Each account keeps its own limits and usage.", "Add account", "goAdd") + alertHTML();
-  else mid = `<div id="harborHost"></div>${signingRows()}${state.banner ? alertHTML() : freshHTML()}${accountCard()}${usageCard()}${continueCard()}`;
-  return `<div class="scroll"><div class="stack">${headerHTML()}${mid}</div></div>
-    <div class="navwrap"><nav class="nav" aria-label="Sections">
-      <button data-a="nav" data-v="accounts">${ic("users")}Accounts</button><button data-a="nav" data-v="rules" aria-label="Folder rules">${ic("folder")}Rules</button><button data-a="nav" data-v="settings">${ic("gear")}Settings</button>
-      <button class="q" data-a="quit" aria-label="Quit Claude Anchor" title="Quit Claude Anchor">${ic("power")}</button></nav></div>`;
+  else if (!accounts().length) mid = emptyState("Add an account to start", "Each account keeps its own limits and usage.", "Add account", "openSettings", 'data-v="accounts"') + alertHTML();
+  else if (state.config.showHarbor) mid = `<div id="harborHost"></div>${signingRows()}${state.banner ? alertHTML() : freshHTML()}${accountCard()}${usageCard()}${continueCard()}`;
+  else mid = `${signingRows()}${alertHTML()}${accountList()}${usageCard()}${continueCard()}`;
+  return `<div class="scroll"><div class="stack">${headerHTML()}${whatsNew()}${mid}</div></div>
+    <nav class="mrows" aria-label="Menu">
+      <button class="mrow" data-a="openSettings" data-v="accounts">Accounts and folder rules…</button>
+      <button class="mrow" data-a="openSettings" data-v="general">Settings…<span class="hint">Ctrl+,</span></button>
+      <hr><button class="mrow" data-a="quit">Quit Anchor<span class="hint">Ctrl+Q</span></button>
+      <div class="ver">Anchor ${esc(state.version)}</div></nav>`;
 }
 
 // ---------- panes
-const paneHead = (title) => `<div class="head pane-head" data-tauri-drag-region><button class="ibtn" data-a="back" aria-label="Back" title="Back">${ic("back", 13)}</button><h1 class="pane-title" data-tauri-drag-region>${esc(title)}</h1></div>`;
+const paneHead = (title) => `<div class="head pane-head" data-tauri-drag-region>${IN_SETTINGS ? "" : `<button class="ibtn" data-a="back" aria-label="Back" title="Back">${ic("back", 13)}</button>`}<h1 class="pane-title" data-tauri-drag-region>${esc(title)}</h1></div>`;
 const paneWrap = (title, body) => `<div class="pane" style="display:contents">${paneHead(title)}<div class="scroll"><div class="stack">${body}</div></div></div>`;
 const dotsBtn = (label, id) => `<button class="dots" data-a="rowmenu" data-id="${esc(id)}" aria-haspopup="menu" aria-label="${esc(label)}" title="${esc(label)}">${ic("dots", 18)}</button>`;
 
@@ -312,11 +388,56 @@ function settingsPane() {
       prow("Snap to screen edges", sw(c.floatingSnap, "set:floatingSnap", "Snap to screen edges", wl)) +
       prow("Fade when idle", sw(c.floatingFade, "set:floatingFade", "Fade when idle", wl)),
       wl ? "Not available on Wayland." : "") +
-    (p && !p.pending ? section("Account", `<div class="prow"><button class="link" style="color:var(--limit)" data-a="signOut">Sign out of Claude Code</button></div>`) : "") +
-    section("About",
-      prow("Version", `<span class="muted">${esc(state.version)}</span>`) +
-      `<div class="prow"><button class="link" data-a="url" data-url="${REPO}#readme">Documentation</button></div><div class="prow"><button class="link" data-a="url" data-url="${REPO}/issues">Report an issue</button></div>`);
-  return paneWrap("Settings", body);
+    (p && !p.pending ? section("Account", `<div class="prow"><button class="link" style="color:var(--limit)" data-a="signOut">Sign out of Claude Code</button></div>`) : "");
+  return paneWrap("General", body);
+}
+
+function appearancePane() {
+  const c = state.config, cur = c.accent || "system";
+  const sws = [`<button class="swatch sys" role="radio" aria-checked="${cur === "system"}" aria-label="System" title="System" data-a="accent" data-v="system"></button>`,
+    ...Object.entries(ACCENTS).map(([k, v]) => `<button class="swatch" style="background:${v[0]}" role="radio" aria-checked="${cur === k}" aria-label="${cap(k)}" title="${cap(k)}" data-a="accent" data-v="${k}"></button>`),
+    `<label class="swatch custom" title="Custom colour" style="${cur.startsWith("#") ? `background:${cur};border-style:solid` : ""}"><input type="color" data-c="customAccent" aria-label="Custom colour" value="${cur.startsWith("#") ? cur : "#0067C0"}"></label>`];
+  const theme = c.theme || "system";
+  const body = section("Accent colour", `<div class="swatches" role="radiogroup" aria-label="Accent colour">${sws.join("")}</div>`,
+      "System follows your desktop's accent colour. Limit bars keep their own grey, amber and red.") +
+    section("Theme", prow("Appearance", `<div class="seg" role="radiogroup" aria-label="Theme">${[["System", "system"], ["Light", "light"], ["Dark", "dark"]].map(([l, v]) => `<button role="radio" aria-checked="${theme === v}" data-a="theme" data-v="${v}">${l}</button>`).join("")}</div>`) +
+      prow("Show the harbor scene in the menu", sw(!!c.showHarbor, "set:showHarbor", "Show the harbor scene in the menu")));
+  return paneWrap("Appearance", body);
+}
+
+function aboutPane() {
+  const s = state, checked = s.updateChecked ? new Date(s.updateChecked * 1000).toLocaleString() : null;
+  const title = s.updateAvailable ? `Anchor ${esc(s.latestVersion)} is available` : s.updateChecking ? "Checking for updates…" : s.updateFailed ? "Couldn't check for updates" : checked ? "You're up to date" : "Not checked yet";
+  const detail = s.updateAvailable ? (s.platform === "windows" ? "Runs the installer: downloads, checks and restarts" : "Opens the download page") : checked ? `Checked ${esc(checked)}` : "Checks GitHub once a day";
+  const act = s.updateAvailable
+    ? `<button class="btn small ghost" data-a="url" data-url="${REPO}/releases/tag/v${esc(s.latestVersion)}">What's new</button><button class="btn small" data-a="installUpdate">Update now</button>`
+    : s.updateChecking ? `<span class="spinner"></span>` : `<button class="btn small ghost" data-a="checkUpdates">Check now</button>`;
+  const body = `<div class="about"><div class="logo">${anchorSVG(24, 28, "currentColor", 1.6)}</div><div style="line-height:1.4"><div style="font-size:17px;font-weight:600">Anchor</div>
+      <div class="muted" style="user-select:text;-webkit-user-select:text">Version ${esc(s.version)} · ${s.platform === "windows" ? "Windows" : "Linux"}</div><div class="muted" style="font-size:12px">The right AI coding account in every folder</div></div></div>` +
+    section("Updates", `<div class="prow" style="min-height:52px"><div class="lab"><div style="font-weight:500">${title}</div><small>${detail}</small></div>${act}</div>` +
+      prow("Check for updates automatically", sw(s.config.checkUpdates ?? true, "set:checkUpdates", "Check for updates automatically"))) +
+    section("Help", [["Release notes", `${REPO}/releases/tag/v${s.version}`], ["User guide", `${REPO}/blob/main/docs/USER-GUIDE.md`], ["Report an issue", `${REPO}/issues/new`]]
+      .map(([l, u]) => `<div class="prow"><button class="sp" style="text-align:left;display:flex;justify-content:space-between" data-a="url" data-url="${u}">${l}<span class="muted" aria-hidden="true">↗</span></button></div>`).join("") +
+      prow("Copy diagnostics", `${ui.copied ? `<span class="muted" style="font-size:11.5px">Copied</span>` : ""}<button class="btn small ghost" data-a="copyDiag">Copy</button>`),
+      "Diagnostics list versions, counts and settings only: no names, emails, folders or tokens.") +
+    `<div class="foot">MIT licensed. Not affiliated with Anthropic or OpenAI.</div>`;
+  return paneWrap("About", body);
+}
+
+function diagnostics() {
+  const s = state, c = s.config, a = accounts();
+  return [`Anchor ${s.version}, ${s.platform}`, `Claude Code found: ${s.cliInstalled ? "yes" : "no"}`,
+    `Accounts: ${a.filter((x) => !x.pending).length} signed in of ${a.length}; rules: ${c.rules.length}`,
+    `Editors: ${c.editorIntegration ? "on" : "off"}; refresh: ${c.refreshSeconds ? c.refreshSeconds + " s" : "manual"}`,
+    `Limits: ${Object.values(s.limits).filter((l) => l.error).length} with errors, ${Object.values(s.limits).filter((l) => l.stale).length} cached`,
+    s.platform === "windows" ? "Install log: %TEMP%\\claude-anchor-install.log" : ""].filter(Boolean).join("\n");
+}
+
+const SECTIONS = [["general", "General", "gear"], ["appearance", "Appearance", "pin"], ["accounts", "Accounts", "users"], ["rules", "Folder rules", "folder"], ["about", "About", "warn"]];
+function settingsWindowHTML() {
+  const pane = { appearance: appearancePane, accounts: accountsPane, rules: rulesPane, about: aboutPane }[view] || settingsPane;
+  return `<nav class="side" aria-label="Settings">${SECTIONS.map(([k, l]) => `<button data-a="section" data-v="${k}" ${view === k || (k === "general" && !SECTIONS.some((x) => x[0] === view)) ? 'aria-current="page"' : ""}>${l}</button>`).join("")}</nav>
+    <div class="detail">${pane()}</div>`;
 }
 
 // ---------- popups and modals
@@ -329,9 +450,9 @@ function popup(anchorEl, content) {
   m.className = "menu"; m.setAttribute("role", "menu"); m.append(content);
   document.body.append(m);
   const r = anchorEl.getBoundingClientRect();
-  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, 340 - m.offsetWidth - 8)) + "px";
+  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + "px";
   let top = r.bottom + 4;
-  if (top + m.offsetHeight > 632) top = Math.max(8, r.top - m.offsetHeight - 4);
+  if (top + m.offsetHeight > innerHeight - 8) top = Math.max(8, r.top - m.offsetHeight - 4);
   m.style.top = top + "px";
   popupEl = m; popupOwner = anchorEl;
   setTimeout(() => document.addEventListener("pointerdown", outside, true));
@@ -411,8 +532,9 @@ function render(resetScroll) {
   if (!state) return;
   const app = $("#app"), keep = $(".scroll")?.scrollTop || 0, hadFocus = document.activeElement?.dataset?.a;
   pendingRender = false;
-  app.innerHTML = view === "accounts" ? accountsPane() : view === "rules" ? rulesPane() : view === "settings" ? settingsPane() : homeHTML();
-  if (view === "home") {
+  applyAppearance();
+  app.innerHTML = IN_SETTINGS ? settingsWindowHTML() : view === "accounts" ? accountsPane() : view === "rules" ? rulesPane() : view === "settings" ? settingsPane() : homeHTML();
+  if (!IN_SETTINGS && view === "home") {
     const host = $("#harborHost");
     if (host) { const h = ensureHarbor(); host.replaceWith(h.el); h.update(); }
   }
@@ -431,6 +553,14 @@ document.addEventListener("focusout", () => setTimeout(() => { if (pendingRender
 // ---------- events
 const A = {
   back: () => go("home"),
+  openSettings: (d) => call("open_settings", { section: d.v || "general" }),
+  section: (d) => { ui.adding = false; ui.rename = null; ui.copied = false; go(d.v); },
+  accent: (d) => call("set_setting", { key: "accent", value: d.v === "system" ? null : d.v }),
+  theme: (d) => call("set_setting", { key: "theme", value: d.v === "system" ? null : d.v }),
+  checkUpdates: () => call("check_updates"),
+  installUpdate: () => call("install_update"),
+  copyDiag: async () => { try { await navigator.clipboard.writeText(diagnostics()); ui.copied = true; render(); } catch { toast("Couldn't copy to the clipboard."); } },
+  dismissNew: () => { localStorage.setItem("lastSeenVersion", state.version); render(); },
   nav: (d) => { ui.adding = false; ui.rename = null; go(d.v); },
   refresh: () => call("refresh"),
   pin: async () => { ui.localPin = !ui.localPin; const r = await call("toggle_pin"); if (!r) ui.localPin = !ui.localPin; render(); },
@@ -454,7 +584,7 @@ const A = {
   },
   continueOn: (d) => call("continue_session", { target: d.id }),
   doneContinue: () => { ui.doneId = null; render(); },
-  goAdd: () => { ui.adding = true; ui.newName = ""; ui.newFlag = nextFlag(); go("accounts"); setTimeout(() => $("#newName")?.focus(), 0); },
+  goAdd: () => { if (!IN_SETTINGS) return A.openSettings({ v: "accounts" }); ui.adding = true; ui.newName = ""; ui.newFlag = nextFlag(); go("accounts"); setTimeout(() => $("#newName")?.focus(), 0); },
   cancelAdd: () => { ui.adding = false; render(); },
   submitAdd: async () => { const n = ui.newName.trim(); if (!n) return; ui.adding = false; await call("add_account", { name: n, flag: ui.newFlag }); render(); },
   pickNewFlag: (d, el) => flagPicker(el, ui.newFlag, new Set(accounts().map((a) => a.flag)), (f) => { ui.newFlag = f; render(); }),
@@ -493,6 +623,7 @@ document.addEventListener("change", async (e) => {
   else if (k === "refresh") call("set_setting", { key: "refreshSeconds", value: +t.value });
   else if (k === "threshold") call("set_setting", { key: "overflowThreshold", value: +t.value });
   else if (k === "continuePick") { ui.picked = t.value; render(); }
+  else if (k === "customAccent") call("set_setting", { key: "accent", value: t.value.toUpperCase() });
   else if (k === "ruleAcct") {
     const r = state.config.rules.find((x) => x.path === t.dataset.path);
     await call("add_rule", { path: t.dataset.path, accountId: t.value });
@@ -518,7 +649,11 @@ document.addEventListener("keydown", (e) => {
     if (popupEl) { const o = popupOwner; closePopup(); o?.isConnected && o.focus(); }
     else if (t.dataset.c === "renameInput") { ui.rename = null; render(); }
     else if (document.querySelector(".scrim")) return;
-    else if (view !== "home") go("home");
+    else if (view !== "home" && !IN_SETTINGS) go("home");
+  } else if ((e.ctrlKey || e.metaKey) && !IN_SETTINGS && !/INPUT|SELECT/.test(t.tagName)) {
+    if (e.key === ",") { e.preventDefault(); A.openSettings({ v: "general" }); }
+    else if (e.key === "q") { e.preventDefault(); A.quit(); }
+    else if (e.key === "r") { e.preventDefault(); A.refresh(); }
   }
 });
 document.addEventListener("contextmenu", (e) => { if (!window.__TAURI__.mock && !/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
@@ -527,4 +662,5 @@ document.addEventListener("contextmenu", (e) => { if (!window.__TAURI__.mock && 
 setInterval(() => { if (state && !pendingRender && !document.querySelector(".scrim") && !popupEl && !document.activeElement?.classList?.contains("inp")) render(); }, 30000);
 
 listen("state", (e) => setState(e.payload));
+if (IN_SETTINGS) listen("settings-section", (e) => go(e.payload));
 invoke("get_state").then(setState).catch((e) => { $("#app").innerHTML = `<div class="empty"><div class="h">Couldn't load</div><div class="s">${esc(e)}</div></div>`; });

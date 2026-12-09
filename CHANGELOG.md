@@ -2,6 +2,23 @@
 
 All notable changes to Claude Anchor are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] - Unreleased
+
+### Changed
+
+- **Claude Anchor is now Anchor.** The app, menus, installers and release files use the new name. Settings, accounts, folder rules and usage history in `~/.claude-anchor` carry over. The installers remove the old "Claude Anchor" app; on Windows, start at login carries over.
+- **A native look on every platform.** System colours, and the system accent colour by default. Settings > Appearance picks another accent (presets or any colour), light or dark, and whether the harbor scene shows. Limit bars are grey, then amber from 75% and red from 90%, whatever the accent.
+- **The menu shows a list of accounts.** The default account comes first with its 5-hour and weekly bars; every other account has its usage and an Anchor button. Reset times are clock times ("Resets 14:40"), with the countdown on hover. The header is two lines: name, then accounts and when limits were last updated.
+- **Settings open in their own window**, with General, Appearance, Accounts, Folder rules and About in a sidebar. Menu rows at the bottom open it.
+
+### Added
+
+- **The installed version is shown** at the bottom of the menu and in Settings > About.
+- **Update check.** Once a day the app asks GitHub for the latest release (one anonymous request; can be turned off in About). When a newer version is out, the header shows it and About offers Update now: through Homebrew if you installed with it, otherwise the installer, which checks the download and restarts the app. On Linux it opens the download page.
+- **New in card** once after an update, with a link to the release notes.
+- **Copy diagnostics** in About: versions, counts and settings for a bug report, with no names, emails, folders or tokens.
+- Keyboard: Cmd/Ctrl-R refresh, Cmd/Ctrl-comma settings, Cmd/Ctrl-Q quit; on macOS Cmd-1 and Cmd-2 switch between Claude and Codex.
+
 ## [0.7.0] - 2026-12-08
 
 ### Added

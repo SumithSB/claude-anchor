@@ -1,4 +1,4 @@
-# Claude Anchor installer for Windows (PowerShell 5.1+, x64 or Windows 11 on ARM).
+# Anchor (formerly Claude Anchor) installer for Windows (PowerShell 5.1+, x64 or Windows 11 on ARM).
 #   irm https://raw.githubusercontent.com/SumithSB/claude-anchor/main/install.ps1 | iex
 # Env: CLAUDE_ANCHOR_NO_SHELL=1 (skip the claude.exe shim, the PATH entry and the profile line), CLAUDE_ANCHOR_NO_LAUNCH=1
 # CI only: CLAUDE_ANCHOR_TEST_ASSETS=<folder> installs the CLI from release files in that folder (checksums still verified)
@@ -69,8 +69,18 @@ function Install-ClaudeAnchor {
       if ($old.Count -gt 0) {
         $old | Stop-Process -Force -ErrorAction SilentlyContinue
         $old | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue
-        if (Get-Process claude-anchor -ErrorAction SilentlyContinue) { throw 'The running Claude Anchor would not quit. Quit it from the tray, then run this again.' }
+        if (Get-Process claude-anchor -ErrorAction SilentlyContinue) { throw 'The running Anchor would not quit. Quit it from the tray, then run this again.' }
       }
+      # 0.8 renamed the app: remove the 'Claude Anchor' install so the two don't sit side by side, and carry over start at login.
+      $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+      $hadLogin = $null -ne (Get-ItemProperty $run -Name 'Claude Anchor' -ErrorAction SilentlyContinue)
+      $oldKey = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+        Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Claude Anchor' } | Select-Object -First 1
+      if ($oldKey) {
+        $un = ((Get-ItemProperty $oldKey.PSPath).UninstallString).Trim('"')
+        if (Test-Path $un) { Step 'Removing Claude Anchor (renamed to Anchor; settings are kept)'; Start-Process -FilePath $un -ArgumentList '/S' -Wait }
+      }
+      Remove-ItemProperty $run -Name 'Claude Anchor' -ErrorAction SilentlyContinue
       $p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
       if ($p.ExitCode -ne 0) { throw "The installer exited with code $($p.ExitCode)." }
     }
@@ -97,10 +107,12 @@ function Install-ClaudeAnchor {
       if ($code -ne 0) { throw "anchor install failed (exit $code): $($out -join ' ')" }
     }
 
-    $exe = Join-Path $env:LOCALAPPDATA 'Claude Anchor\claude-anchor.exe'
+    $exe = Join-Path $env:LOCALAPPDATA 'Anchor\claude-anchor.exe'
+    if (-not (Test-Path $exe)) { $exe = Join-Path $env:LOCALAPPDATA 'Claude Anchor\claude-anchor.exe' }   # releases before 0.8
+    if (-not $local -and $hadLogin -and (Test-Path $exe)) { Set-ItemProperty $run -Name 'Anchor' -Value "`"$exe`"" }
     if ($local) { }
     elseif ($env:CLAUDE_ANCHOR_NO_LAUNCH -eq '1') { Step 'Skipping launch (CLAUDE_ANCHOR_NO_LAUNCH=1)' }
-    elseif (Test-Path $exe) { Step 'Launching Claude Anchor'; Start-Process $exe }
+    elseif (Test-Path $exe) { Step 'Launching Anchor'; Start-Process $exe }
 
     Write-Host ''
     Write-Host 'Installed:'

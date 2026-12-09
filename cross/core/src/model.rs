@@ -66,6 +66,15 @@ pub struct Config {
     pub floating_x: Option<f64>,
     #[serde(default, rename = "floatingY", skip_serializing_if = "Option::is_none")]
     pub floating_y: Option<f64>,
+    // Appearance and updates, shared with the macOS app. None follows the system / the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>, // preset name or "#RRGGBB"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>, // "light" | "dark"
+    #[serde(default, rename = "showHarbor", skip_serializing_if = "Option::is_none")]
+    pub show_harbor: Option<bool>,
+    #[serde(default, rename = "checkUpdates", skip_serializing_if = "Option::is_none")]
+    pub check_updates: Option<bool>,
 }
 
 impl Default for Config {

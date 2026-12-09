@@ -43,7 +43,15 @@ enum Clay {
     static var accent: Color { Color(nsColor: AccentStore.nsColor) }
     static var accentText: Color { accent }
     static var accentFill: Color { accent }
-    static let accentInk = Color.white
+    /// Text on accent fills: black on light accents (dark-mode presets), white otherwise.
+    static var accentInk: Color {
+        Color(nsColor: NSColor(name: nil) { ap in
+            var c = AccentStore.nsColor
+            ap.performAsCurrentDrawingAppearance { c = c.usingColorSpace(.sRGB) ?? .controlAccentColor }
+            let lum = 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+            return lum > 0.6 ? .black : .white
+        })
+    }
     // Surfaces
     static let paper = Color(nsColor: .windowBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)

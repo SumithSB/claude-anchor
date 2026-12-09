@@ -72,7 +72,7 @@ jobs:
         with:
           projectPath: cross/tray
           tagName: ${{ env.TAG }}
-          releaseName: Claude Anchor ${{ env.VERSION }}
+          releaseName: Anchor ${{ env.VERSION }}
           releaseDraft: false
           prerelease: false
           args: --bundles ${{ matrix.bundles }}

@@ -1,6 +1,8 @@
 // Dev-only fake Tauri backend so the pages render in a normal browser. Loaded only when window.__TAURI__ is absent.
 // Query params: ?scenario=six|many|fresh2|empty|nocli|signin|error|fresh|hot  &platform=windows|linux  &wayland=1
+// &settings=general|appearance|accounts|rules|about (the Settings window)  &update=1  &accent=#RRGGBB (system accent)
 export function installMock() {
+  { const sec = new URLSearchParams(location.search).get("settings"); if (sec) window.__ANCHOR_SECTION = sec; }
   const q = new URLSearchParams(location.search);
   const now = () => Math.floor(Date.now() / 1000);
   const iso = (secs) => new Date(Date.now() + secs * 1000).toISOString();
@@ -53,7 +55,9 @@ export function installMock() {
     banner: scenario === "banner" ? "Work is at 92%. New sessions are using Personal." : null,
     signingIn: scenario === "signin" ? ["lab"] : [], cliInstalled: scenario !== "nocli", isRefreshing: false,
     lastRefreshed: scenario === "empty" ? null : now() - 20, loginItem: false, wayland: q.get("wayland") === "1",
-    platform: q.get("platform") || "windows", home, version: "0.3.2",
+    platform: q.get("platform") || "windows", home, version: "0.8.0",
+    latestVersion: q.get("update") ? "0.8.1" : "0.8.0", updateAvailable: !!q.get("update"), updateChecked: now() - 3600,
+    updateChecking: false, updateFailed: false, systemAccent: q.get("accent") || null,
   };
   if (scenario === "error") S.overflowSuggestion = "personal";
 
@@ -114,6 +118,9 @@ export function installMock() {
     toggle_pin: () => { S.pinned = !S.pinned; },
     open_main_near_button: () => { console.log("open_main_near_button"); },
     quit: () => { console.log("quit"); },
+    open_settings: ({ section }) => { window.open(`?settings=${section}`, "_blank"); },
+    check_updates: () => { S.updateChecking = true; setTimeout(() => { S.updateChecking = false; S.updateChecked = now(); emit(); }, 1200); },
+    install_update: () => { console.log("install_update"); },
   };
 
   window.__TAURI__ = {
