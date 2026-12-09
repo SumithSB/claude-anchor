@@ -188,7 +188,7 @@ extension AppModel {
         if live, config.editorIntegration == nil,
            Self.editorSettingsFiles.contains(where: { FileManager.default.fileExists(atPath: $0) }) {
             banner = setEditorIntegration(true)
-                ?? "VS Code and Cursor now use Claude Anchor for new conversations. You can turn this off in Settings."
+                ?? "VS Code and Cursor now use Anchor for new conversations. You can turn this off in Settings."
         }
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -197,6 +197,12 @@ extension AppModel {
         restartWatch()
         Task { await refreshLimits() }
         applyRefreshInterval()
+        guard live, Bundle.main.bundleIdentifier != nil else { return }
+        Updater.shared.noteLaunch()
+        Updater.shared.checkIfDue(enabled: config.checkUpdates ?? true)
+        Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { Updater.shared.checkIfDue(enabled: self?.config.checkUpdates ?? true) }
+        }
     }
 
     nonisolated static let refreshChoices = [30, 60, 300, 900]
@@ -294,7 +300,7 @@ extension AppModel {
             } catch {
                 seed(persist: false)
                 saveBlocked = true
-                banner = "Your settings file was unreadable and couldn't be backed up. Fix or remove \(abbreviate(Paths.config)), then reopen Claude Anchor."
+                banner = "Your settings file was unreadable and couldn't be backed up. Fix or remove \(abbreviate(Paths.config)), then reopen Anchor."
             }
             return
         }
@@ -473,7 +479,7 @@ extension AppModel {
             let done = Self.run("/usr/bin/osascript", ["-e", "tell application \"Terminal\" to do script \"\(esc)\"",
                                                        "-e", "tell application \"Terminal\" to activate"]) != nil
             await MainActor.run {
-                self.banner = done ? ok : "Couldn't open Terminal. Allow Claude Anchor to control Terminal in System Settings > Privacy & Security > Automation, then try again."
+                self.banner = done ? ok : "Couldn't open Terminal. Allow Anchor to control Terminal in System Settings > Privacy & Security > Automation, then try again."
             }
         }
     }
@@ -986,7 +992,7 @@ extension AppModel {
         if [[ -x $c && ${c:A} != $self ]]; then bin=$c; break; fi
       done
     fi
-    if [[ -z $bin ]]; then print -u2 "Claude Anchor: couldn't find the codex program."; exit 127; fi
+    if [[ -z $bin ]]; then print -u2 "Anchor: couldn't find the codex program."; exit 127; fi
     exec "$bin" "$@"
 
     """

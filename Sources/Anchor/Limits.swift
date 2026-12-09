@@ -452,7 +452,7 @@ extension AppModel {
                 guard !wasFresh, seenBefore, config.notifyFresh,
                       Bundle.main.bundleIdentifier != nil else { continue }
                 let c = UNMutableNotificationContent()
-                c.title = "Claude Anchor"
+                c.title = "Anchor"
                 c.body = a.id == config.defaultID(a.kind) ? "\(a.name)'s 5-hour window reset. You're on a full window."
                                                   : "\(a.name)'s 5-hour window reset. Full window available."
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
@@ -509,7 +509,7 @@ extension AppModel {
         banner = text
         if Bundle.main.bundleIdentifier != nil {
             let c = UNMutableNotificationContent()
-            c.title = "Claude Anchor"
+            c.title = "Anchor"
             c.body = text
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
         }

@@ -72,6 +72,11 @@ struct Config: Codable {
     var codexRules: [Rule] = []
     var codexDefaultID: String = "codex"
     var codexEditorIntegration: Bool?         // VS Code's Codex extension follows the Codex default; off unless opted in
+    // Appearance and updates. Optional so older files decode and older readers ignore them.
+    var accent: String?                       // AccentChoice raw value or "#RRGGBB"; nil follows the system
+    var theme: String?                        // "light" | "dark"; nil follows the system
+    var showHarbor: Bool?                     // harbor scene on the menu; off unless turned on
+    var checkUpdates: Bool?                   // daily check for a newer release; on unless turned off
 }
 
 extension Config {
@@ -100,6 +105,10 @@ extension Config {
         codexRules = try c.decodeIfPresent([Rule].self, forKey: .codexRules) ?? []
         codexDefaultID = try c.decodeIfPresent(String.self, forKey: .codexDefaultID) ?? "codex"
         codexEditorIntegration = try c.decodeIfPresent(Bool.self, forKey: .codexEditorIntegration)
+        accent = try c.decodeIfPresent(String.self, forKey: .accent)
+        theme = try c.decodeIfPresent(String.self, forKey: .theme)
+        showHarbor = try c.decodeIfPresent(Bool.self, forKey: .showHarbor)
+        checkUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkUpdates)
     }
 
     func accounts(_ t: Tool) -> [Account] { t == .claude ? accounts : codexAccounts }
@@ -152,7 +161,7 @@ typealias LastSession = (cwd: String, accountID: String, file: String?, editor: 
 
 @Observable @MainActor
 final class AppModel {
-    var config = Config()
+    var config = Config() { didSet { AccentStore.value = config.accent; Appearance.apply(config.theme) } }
     var limits: [String: Limits] = [:]      // accountID -> latest
     var usageRows: [UsageRow] = []
     var groupBy: GroupBy = .account { didSet { refreshRows() } }

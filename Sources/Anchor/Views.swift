@@ -38,7 +38,7 @@ private let gutter: CGFloat = 16
 
 /// Rounded surface with a hairline border.
 private extension View {
-    func card(_ pad: CGFloat = 14, fill: Color = Clay.surface, stroke: Color = Clay.hairline, radius: CGFloat = 16) -> some View {
+    func card(_ pad: CGFloat = 14, fill: Color = Clay.surface, stroke: Color = Clay.hairline, radius: CGFloat = 12) -> some View {
         self.padding(pad)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill))
@@ -234,7 +234,10 @@ private struct RoundedWindow: NSViewRepresentable {
     }
 }
 
+private struct AccentKey: Hashable { let accent: String? }
+
 @MainActor struct PopoverView: View {
+    @Environment(AppModel.self) private var model
     @State private var path: [Pane]
     let popout: Bool
     init(path: [Pane] = [], popout: Bool = false) {
@@ -254,6 +257,7 @@ private struct RoundedWindow: NSViewRepresentable {
         }
         .environment(\.paneBack, { if !path.isEmpty { path.removeLast() } })
         .environment(\.isPopout, popout)
+        .id(AccentKey(accent: model.config.accent))
         .background { if !popout { RoundedWindow() } }
         .frame(width: popout ? nil : 340)
         .frame(minWidth: popout ? 340 : nil, maxWidth: popout ? CGFloat.infinity : nil, maxHeight: popout ? CGFloat.infinity : nil)
@@ -292,6 +296,7 @@ private struct RoundedWindow: NSViewRepresentable {
     private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            if Updater.shared.showWhatsNew { whatsNewCard }
             if showTool {
                 Seg(label: "Tool", options: [("Claude", Tool.claude), ("Codex", Tool.codex)],
                     selection: Binding(get: { tool }, set: { toolRaw = $0.rawValue }), fill: true)
@@ -303,12 +308,17 @@ private struct RoundedWindow: NSViewRepresentable {
                 }
                 alertCard
             } else if accts.isEmpty {
-                emptyState("Add an account to start", "Each account keeps its own limits and usage.", "Add account") { path.append(.accounts) }
+                emptyState("Add an account to start", "Each account keeps its own limits and usage.", "Add account") { SettingsController.shared.show(model, section: .accounts) }
                 alertCard
-            } else {
+            } else if model.config.showHarbor == true {
                 HarborView(width: 340 - 2 * gutter, tool: tool).id(tool).frame(maxWidth: .infinity)
                 if model.banner != nil { alertCard } else { FreshCard(tool: tool) }
                 if popout { usageCard; accountCard } else { accountCard; usageCard }
+                if tool == .claude { ContinueCard() }
+            } else {
+                alertCard
+                accountList
+                usageCard
                 if tool == .claude { ContinueCard() }
             }
             nav
@@ -318,27 +328,39 @@ private struct RoundedWindow: NSViewRepresentable {
 
     // MARK: header
 
-    private var routingText: String {
+    private var statusText: String {
         let n = accts.filter { !$0.pending }.count   // never-signed-in accounts aren't routed
-        return "Routing \(n) \(n == 1 ? "account" : "accounts")"
+        let t = model.lastRefreshedText
+        return "\(n) \(n == 1 ? "account" : "accounts")" + (t.isEmpty ? "" : " · " + t.prefix(1).lowercased() + t.dropFirst())
+    }
+
+    private var statusDot: Color {
+        if model.isRefreshing || model.lastRefreshed == nil { return .secondary }
+        return model.isOutdated ? Clay.amber : Clay.fresh
     }
 
     private var header: some View {
         HStack(spacing: 10) {
-            AnchorGlyph().stroke(Clay.accentInk, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            AnchorGlyph().stroke(Color.white, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                 .frame(width: 14, height: 16)
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Clay.accentFill))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Clay.brand))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Claude Anchor").font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text(routingText).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                if !model.lastRefreshedText.isEmpty {
-                    Text(model.lastRefreshedText).font(.system(size: 11))
-                        .foregroundStyle(model.isOutdated ? Clay.amber : Color.secondary).lineLimit(1)
+                Text("Anchor").font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Circle().fill(statusDot).frame(width: 6, height: 6).accessibilityHidden(true)
+                    Text(statusText).font(.system(size: 11)).foregroundStyle(model.isOutdated ? Clay.amber : Color.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 4)
+            if Updater.shared.updateAvailable, let l = Updater.shared.latest {
+                Button { SettingsController.shared.show(model, section: .about) } label: {
+                    Text("Update \(l)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Clay.accentInk)
+                        .padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(Clay.accent))
+                }
+                .buttonStyle(.plain).help("Anchor \(l) is available").accessibilityLabel("Update to Anchor \(l)")
+            }
             if popout {
                 Button { PopoutController.shared.close() } label: {
                     Label("Dock", systemImage: "arrow.down.right.and.arrow.up.left").font(.system(size: 12, weight: .medium))
@@ -351,9 +373,15 @@ private struct RoundedWindow: NSViewRepresentable {
             } else {
                 IconButton(symbol: "arrow.up.forward.app", label: "Pop out into a window") { PopoutController.shared.show(model) }
             }
-            RefreshButton(busy: model.isRefreshing) { model.refreshNow() }
+            RefreshButton(busy: model.isRefreshing) { model.refreshNow() }.keyboardShortcut("r")
         }
         .frame(minHeight: 34)
+        .background {   // ⌘1 / ⌘2 switch Claude and Codex
+            if showTool {
+                Button("") { toolRaw = Tool.claude.rawValue }.keyboardShortcut("1").hidden()
+                Button("") { toolRaw = Tool.codex.rawValue }.keyboardShortcut("2").hidden()
+            }
+        }
     }
 
     // MARK: empty and alert states
@@ -557,15 +585,136 @@ private struct RoundedWindow: NSViewRepresentable {
     // MARK: navigation
 
     private var nav: some View {
-        HStack(spacing: 2) {
-            NavButton(title: "Accounts", symbol: "person.2", label: "Accounts") { path.append(.accounts) }
-            NavButton(title: "Rules", symbol: "folder", label: "Folder rules") { path.append(.rules) }
-            NavButton(title: "Settings", symbol: "gearshape", label: "Settings") { path.append(.settings) }
-            NavButton(title: nil, symbol: "power", label: "Quit Claude Anchor") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q").frame(width: 36).help("Quit Claude Anchor")
+        VStack(alignment: .leading, spacing: 0) {
+            MenuRow(title: "Accounts and folder rules…") { SettingsController.shared.show(model, section: .accounts) }
+            MenuRow(title: "Settings…", hint: "⌘,") { SettingsController.shared.show(model) }.keyboardShortcut(",")
+            Rectangle().fill(Clay.hairline).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 8)
+            MenuRow(title: "Quit Anchor", hint: "⌘Q") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+            Text("Anchor \(Updater.version)").font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                .padding(.horizontal, 8).padding(.top, 4).textSelection(.enabled)
         }
-        .padding(.top, 8)
+        .padding(.top, 6)
         .overlay(alignment: .top) { Rectangle().fill(Clay.hairline).frame(height: 1) }
+    }
+
+    // MARK: what's new and account list
+
+    private var whatsNewCard: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("New in \(Updater.version)").font(.system(size: 12.5, weight: .semibold))
+                Button { NSWorkspace.shared.open(AboutPane.notesURL(Updater.version)) } label: {
+                    Text("Read the release notes").font(.system(size: 12, weight: .medium)).foregroundStyle(Clay.accentText)
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+            Button { Updater.shared.dismissWhatsNew() } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Dismiss").accessibilityLabel("Dismiss what's new")
+        }
+        .card(12)
+    }
+
+    /// Default account first and expanded with its limits; the others one line each, with Anchor to switch.
+    private var accountList: some View {
+        let def = model.config.defaultID(tool)
+        let list = accts.filter { $0.id == def } + accts.filter { $0.id != def }
+        return VStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, a in
+                if i > 0 { RowDivider() }
+                if a.id == def { defaultRow(a) } else { otherRow(a) }
+            }
+        }
+        .card(0, radius: 12)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func defaultRow(_ a: Account) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                FlagView(flag: a.flag, size: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(a.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                        AnchorGlyph().stroke(Clay.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                            .frame(width: 9, height: 11).accessibilityLabel("Default account")
+                    }
+                    Text((["Default"] + [a.plan.map { $0.capitalized }, a.email].compactMap { $0 }).joined(separator: " · "))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+            }
+            if a.pending { signInBlock(a) } else { meters(a) }
+        }
+        .padding(12)
+        .background(Clay.accent.opacity(0.07))
+    }
+
+    @ViewBuilder private func meters(_ a: Account) -> some View {
+        if let l = model.limits[a.id] {
+            if let err = l.error {
+                HStack {
+                    Text(err).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
+                    Spacer()
+                    if l.needsSignIn { Button("Sign in again") { model.signIn(a.id) }.controlSize(.small) }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 14) {
+                    Meter(title: "5-hour", window: l.fiveHour, stale: l.stale)
+                    Meter(title: "Week", window: l.weekly, stale: l.stale)
+                }
+                if let n = l.note {
+                    HStack {
+                        Text(n).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                        if l.needsSignIn { Spacer(); Button("Sign in again") { model.signIn(a.id) }.controlSize(.small) }
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Checking limits…").font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func otherRow(_ a: Account) -> some View {
+        HStack(spacing: 10) {
+            FlagView(flag: a.flag, size: 14)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(a.name).font(.system(size: 12.5)).lineLimit(1).truncationMode(.tail)
+                summary(a)
+            }
+            Spacer(minLength: 6)
+            if a.pending {
+                Button(model.signingIn.contains(a.id) ? "Signing in…" : "Sign in") { model.signIn(a.id) }
+                    .controlSize(.small).disabled(model.signingIn.contains(a.id))
+            } else {
+                Button("Anchor") { model.setDefault(a.id) }.controlSize(.small)
+                    .help("Make \(a.name) the default").accessibilityLabel("Anchor at \(a.name)")
+            }
+        }
+        .padding(.horizontal, 12).frame(minHeight: 44)
+    }
+
+    @ViewBuilder private func summary(_ a: Account) -> some View {
+        if a.pending {
+            Text("Not signed in").font(.system(size: 11)).foregroundStyle(.secondary)
+        } else if model.isFresh(a.id) {
+            Text("Fresh · full 5-hour window").font(.system(size: 11, weight: .medium)).foregroundStyle(Clay.fresh)
+        } else if let l = model.limits[a.id], l.error == nil {
+            let f = l.fiveHour.map { "5h \(Int($0.percent.rounded()))%" }, w = l.weekly.map { "week \(Int($0.percent.rounded()))%" }
+            let worst = max(l.fiveHour?.percent ?? 0, l.weekly?.percent ?? 0)
+            Text([f, w].compactMap { $0 }.joined(separator: " · ") + (l.stale ? " · cached" : ""))
+                .font(.system(size: 11)).foregroundStyle(worst >= 75 ? Clay.color(worst) : Color.secondary).lineLimit(1)
+        } else if let e = model.limits[a.id]?.error {
+            Text(e).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        } else {
+            Text(" ").font(.system(size: 11))
+        }
     }
 }
 
@@ -604,6 +753,43 @@ private struct Ring: View {
         .accessibilityLabel("\(title) limit")
         .accessibilityValue("\(Int(p.rounded())) percent used. \(reset)")
     }
+}
+
+/// Thin labelled bar for the account list: grey, then amber from 75% and red from 90%.
+private struct Meter: View {
+    let title: String
+    let window: LimitWindow?
+    let stale: Bool
+    var body: some View {
+        let p = min(100, max(0, window?.percent ?? 0))
+        let reset = clockReset(window?.resetsAt) + (stale ? " · cached" : "")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).foregroundStyle(.secondary)
+                Spacer()
+                Text("\(Int(p.rounded()))%").fontWeight(.semibold).monospacedDigit().foregroundStyle(p >= 75 ? Clay.color(p) : Color.primary)
+            }
+            .font(.system(size: 11))
+            Capsule().fill(Color.primary.opacity(0.08)).frame(height: 5)
+                .overlay(alignment: .leading) {
+                    GeometryReader { g in Capsule().fill(Clay.color(p)).frame(width: max(p > 0 ? 4 : 0, g.size.width * p / 100)) }
+                }
+            Text(reset).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                .help(resetText(window?.resetsAt))
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) limit")
+        .accessibilityValue("\(Int(p.rounded())) percent used. \(resetText(window?.resetsAt))")
+    }
+}
+
+/// "Resets 14:40" today, "Resets Wed 09:00" later; the countdown is in the tooltip.
+private func clockReset(_ d: Date?) -> String {
+    guard let d else { return "" }
+    if d.timeIntervalSinceNow <= 0 { return "Resets now" }
+    let time = d.formatted(date: .omitted, time: .shortened)
+    return Calendar.current.isDateInToday(d) ? "Resets \(time)" : "Resets " + d.formatted(.dateTime.weekday(.abbreviated)) + " \(time)"
 }
 
 // MARK: fresh and continue cards
@@ -765,14 +951,15 @@ private struct Ring: View {
 @MainActor struct PaneHeader: View {
     let title: String
     @Environment(\.paneBack) private var back
+    @Environment(\.inSettingsWindow) private var inWindow
     var body: some View {
         HStack(spacing: 10) {
-            IconButton(symbol: "chevron.left", label: "Back") { back() }.keyboardShortcut(.cancelAction)
-            Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if !inWindow { IconButton(symbol: "chevron.left", label: "Back") { back() }.keyboardShortcut(.cancelAction) }
+            Text(title).font(.system(size: inWindow ? 20 : 14, weight: .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer()
         }
         .frame(minHeight: 34)
-        .padding(.horizontal, gutter).padding(.top, 14).padding(.bottom, 4)
+        .padding(.horizontal, inWindow ? 24 : gutter).padding(.top, inWindow ? 20 : 14).padding(.bottom, 4)
     }
 }
 
@@ -868,7 +1055,7 @@ struct SwitchRow: View {
             PaneSection(title: "General", footer: showCodexEditor ? "Applies after you reload the VS Code window. Folder rules don't apply inside VS Code." : nil) {
                 SwitchRow("Launch at login", isOn: Binding(get: { loginOn }, set: { on in
                     do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-                    catch { model.banner = "Couldn't change Launch at login: \(AppModel.reason(error)). Run Claude Anchor from the Applications folder and try again." }
+                    catch { model.banner = "Couldn't change Launch at login: \(AppModel.reason(error)). Run Anchor from the Applications folder and try again." }
                     loginOn = SMAppService.mainApp.status == .enabled
                 }))
                 RowDivider()
