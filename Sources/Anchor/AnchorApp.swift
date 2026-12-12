@@ -18,6 +18,7 @@ import AppKit
             AppModel.wrapperSelfTest()
             AppModel.codexWrapperSelfTest()
             AppModel.codexAccountsSelfTest()
+            AppModel.accountRemovalSelfTest()
             Updater.selfTest()
             exit(0)
         }

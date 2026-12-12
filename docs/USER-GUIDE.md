@@ -70,7 +70,7 @@ Settings has four cards:
 2. Sign in with the Claude account you want to add. Each extra account gets its own folder under `~/.claude-anchor/accounts/`.
 3. The account appears as a berth in the harbor switcher. Its limits start showing after the next refresh.
 
-Each account's login is kept by Claude Code itself: in the Keychain on macOS, in the account's `.credentials.json` on Windows and Linux. Use an account's ⋯ menu to rename it, change its flag, reorder it with **Move up** and **Move down**, or remove it. Its history stays in `~/.claude-anchor/accounts/` until you delete it.
+Each account's login is kept by Claude Code itself: in the Keychain on macOS, in the account's `.credentials.json` on Windows and Linux. Use an account's ⋯ menu to rename it, change its flag, reorder it with **Move up** and **Move down**, or remove it. You can also right-click an account in the menu to remove it. Removing the primary account takes it out of Anchor and signs it out unless you untick that; `~/.claude` itself is not changed. Its history stays in `~/.claude-anchor/accounts/` until you delete it.
 
 ## Adding a Codex account
 
@@ -82,7 +82,7 @@ Codex accounts work like Claude accounts, with their own default and folder rule
 4. Add folder rules for Codex. Open **Rules** and use the Codex list, under its own Codex heading. Add folders as in [Folder rules and overflow](#folder-rules-and-overflow). A Codex rule uses a Codex account, and a Claude rule for the same folder is separate.
 5. To change the Codex default, select **Codex** above the harbor, then drag the anchor onto a berth or click one.
 
-If `~/.codex` is already signed in, it appears as the Codex account on its own. It is the Codex primary, and it keeps its login and history.
+If `~/.codex` is already signed in, it appears as the Codex account on its own. It is the Codex primary, and it keeps its login and history. If you remove it in Anchor, it is not added again, even while `~/.codex` is still signed in.
 
 ### Use Codex in VS Code and Cursor
 

@@ -72,6 +72,7 @@ struct Config: Codable {
     var codexRules: [Rule] = []
     var codexDefaultID: String = "codex"
     var codexEditorIntegration: Bool?         // VS Code's Codex extension follows the Codex default; off unless opted in
+    var codexPrimaryRemoved: Bool?            // the ~/.codex account was removed: never adopt it again
     // Appearance and updates. Optional so older files decode and older readers ignore them.
     var accent: String?                       // AccentChoice raw value or "#RRGGBB"; nil follows the system
     var theme: String?                        // "light" | "dark"; nil follows the system
@@ -105,6 +106,7 @@ extension Config {
         codexRules = try c.decodeIfPresent([Rule].self, forKey: .codexRules) ?? []
         codexDefaultID = try c.decodeIfPresent(String.self, forKey: .codexDefaultID) ?? "codex"
         codexEditorIntegration = try c.decodeIfPresent(Bool.self, forKey: .codexEditorIntegration)
+        codexPrimaryRemoved = try c.decodeIfPresent(Bool.self, forKey: .codexPrimaryRemoved)
         accent = try c.decodeIfPresent(String.self, forKey: .accent)
         theme = try c.decodeIfPresent(String.self, forKey: .theme)
         showHarbor = try c.decodeIfPresent(Bool.self, forKey: .showHarbor)
@@ -178,6 +180,7 @@ final class AppModel {
     var isRefreshing = false                 // a limits refresh is in flight (drives the refresh button spinner)
     var lastRefreshed: Date?                 // when limits were last fetched successfully
     var freshNotified: Set<String> = []      // accounts already announced as fresh (so we notify once per reset)
+    var removalRequest: String?              // account picked for removal in the menu; Settings > Accounts asks to confirm
 
     let usage = UsageIndex()
 

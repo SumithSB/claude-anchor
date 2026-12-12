@@ -652,6 +652,17 @@ private struct AccentKey: Hashable { let accent: String? }
         }
         .padding(12)
         .background(Clay.accent.opacity(0.07))
+        .contextMenu { rowMenu(a) }
+    }
+
+    /// Right-click on an account in the list.
+    @ViewBuilder private func rowMenu(_ a: Account) -> some View {
+        Button("Sign in again") { model.signIn(a.id) }
+        Divider()
+        Button("Remove \(a.name)…", role: .destructive) {
+            model.removalRequest = a.id
+            SettingsController.shared.show(model, section: .accounts)
+        }
     }
 
     @ViewBuilder private func meters(_ a: Account) -> some View {
@@ -699,6 +710,8 @@ private struct AccentKey: Hashable { let accent: String? }
             }
         }
         .padding(.horizontal, 12).frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .contextMenu { rowMenu(a) }
     }
 
     @ViewBuilder private func summary(_ a: Account) -> some View {
