@@ -8,6 +8,10 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 
 - **macOS: remove any account, including `~/.claude` and `~/.codex`.** Every account's ⋯ menu in Settings > Accounts has **Remove**, and so does right-clicking an account in the menu. The confirmation shows in the panel. Removing the account that is `~/.claude` or `~/.codex` takes it out of Anchor and, unless you untick it, signs it out; the folder itself, with your settings and history, is never changed. Any other account is signed out and its folder goes to the Trash, as before. You can now remove your only Codex account; its folder rules go with it.
 
+### Changed
+
+- **macOS: the menu shows dials for the default account.** The default account's 5-hour and weekly limits are round dials, like the floating button's, in the menu bar menu and the pop-out window, instead of thin bars.
+
 ### Fixed
 
 - **macOS: removed and signed-out accounts no longer come back.** The `~/.codex` account was added again from its `auth.json` every time the menu opened, so it could never be got rid of. Once removed, it stays removed. Signing out of `~/.claude` or `~/.codex` used to leave the account behind with no way to delete it; it now shows as "Not signed in" and can be removed.

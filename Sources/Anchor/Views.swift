@@ -674,9 +674,10 @@ private struct AccentKey: Hashable { let accent: String? }
                     if l.needsSignIn { Button("Sign in again") { model.signIn(a.id) }.controlSize(.small) }
                 }
             } else {
-                HStack(alignment: .top, spacing: 14) {
-                    Meter(title: "5-hour", window: l.fiveHour, stale: l.stale)
-                    Meter(title: l.longTitle ?? "Week", window: l.weekly, stale: l.stale)
+                // The same dials as the harbor layout and the floating button.
+                HStack(alignment: .top, spacing: 8) {
+                    Ring(title: "5-hour", window: l.fiveHour, stale: l.stale)
+                    Ring(title: l.longTitle ?? "Weekly", window: l.weekly, stale: l.stale)
                 }
                 if let n = l.note {
                     HStack {
@@ -767,43 +768,6 @@ private struct Ring: View {
         .accessibilityLabel("\(title) limit")
         .accessibilityValue("\(Int(p.rounded())) percent used. \(reset)")
     }
-}
-
-/// Thin labelled bar for the account list: grey, then amber from 75% and red from 90%.
-private struct Meter: View {
-    let title: String
-    let window: LimitWindow?
-    let stale: Bool
-    var body: some View {
-        let p = min(100, max(0, window?.percent ?? 0))
-        let reset = clockReset(window?.resetsAt) + (stale ? " · cached" : "")
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).foregroundStyle(.secondary)
-                Spacer()
-                Text("\(Int(p.rounded()))%").fontWeight(.semibold).monospacedDigit().foregroundStyle(p >= 75 ? Clay.color(p) : Color.primary)
-            }
-            .font(.system(size: 11))
-            Capsule().fill(Color.primary.opacity(0.08)).frame(height: 5)
-                .overlay(alignment: .leading) {
-                    GeometryReader { g in Capsule().fill(Clay.color(p)).frame(width: max(p > 0 ? 4 : 0, g.size.width * p / 100)) }
-                }
-            Text(reset).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
-                .help(resetText(window?.resetsAt))
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title) limit")
-        .accessibilityValue("\(Int(p.rounded())) percent used. \(resetText(window?.resetsAt))")
-    }
-}
-
-/// "Resets 14:40" today, "Resets Wed 09:00" later; the countdown is in the tooltip.
-private func clockReset(_ d: Date?) -> String {
-    guard let d else { return "" }
-    if d.timeIntervalSinceNow <= 0 { return "Resets now" }
-    let time = d.formatted(date: .omitted, time: .shortened)
-    return Calendar.current.isDateInToday(d) ? "Resets \(time)" : "Resets " + d.formatted(.dateTime.weekday(.abbreviated)) + " \(time)"
 }
 
 // MARK: fresh and continue cards
