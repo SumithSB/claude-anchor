@@ -63,7 +63,7 @@ git push origin vX.Y.Z
 
 On github.com/SumithSB/claude-anchor, create a release from the `vX.Y.Z` tag:
 
-- Title: `Claude Anchor X.Y.Z`.
+- Title: `Anchor X.Y.Z`.
 - Notes: the changelog section for this version.
 - Attach both files: `dist/ClaudeAnchor-X.Y.Z.zip` and `dist/ClaudeAnchor-X.Y.Z.zip.sha256`.
 
@@ -71,7 +71,7 @@ The installer finds the release by the `.zip.sha256` asset name, so keep that na
 
 ## 7. Update the Homebrew tap
 
-In github.com/SumithSB/homebrew-tap, edit `Casks/claude-anchor.rb`:
+In github.com/SumithSB/homebrew-tap, edit `Casks/anchor.rb` (renamed from `claude-anchor` in 0.8.0; `cask_renames.json` moves old installs over):
 
 - `version "X.Y.Z"`
 - `sha256` set to the first field of `ClaudeAnchor-X.Y.Z.zip.sha256`.
@@ -83,8 +83,8 @@ Commit and push the change to the tap.
 On a Mac that has the previous version installed:
 
 ```sh
-brew update && brew upgrade --cask claude-anchor
-brew info --cask claude-anchor
+brew update && brew upgrade --cask anchor
+brew info --cask anchor
 ```
 
 Check that `brew info` shows `X.Y.Z`, and that the app relaunches. Your settings and accounts in `~/.claude-anchor` should be unchanged.
@@ -110,8 +110,8 @@ These are built by CI, not by hand. Pushing the `vX.Y.Z` tag runs `.github/workf
 
 It uploads to the release for the tag (creating it, not as a draft, if it does not exist yet; if you create the release by hand in step 6, do it before pushing the tag or just attach the macOS files to the one CI made):
 
-- Windows: `Claude Anchor_X.Y.Z_x64-setup.exe` (NSIS, per-user), `Claude Anchor_X.Y.Z_x64_en-US.msi`, `anchor-X.Y.Z-windows-x86_64.zip` (the `anchor.exe` CLI).
-- Linux: `Claude Anchor_X.Y.Z_amd64.AppImage`, `.deb`, `anchor-X.Y.Z-linux-x86_64.tar.gz` (the `anchor` CLI).
+- Windows: `Anchor_X.Y.Z_x64-setup.exe` (NSIS, per-user), `Anchor_X.Y.Z_x64_en-US.msi`, `anchor-X.Y.Z-windows-x86_64.zip` (the `anchor.exe` CLI).
+- Linux: `Anchor_X.Y.Z_amd64.AppImage`, `.deb`, `anchor-X.Y.Z-linux-x86_64.tar.gz` (the `anchor` CLI).
 - A `.sha256` next to each of those, in the same `<hash>  <file>` format as the macOS one.
 
 `install.sh` (Linux) and `install.ps1` find assets by suffix (`.AppImage`, `-setup.exe`, `linux-x86_64.tar.gz`, `windows-x86_64.zip`, each plus `.sha256`) and the macOS path only looks at `ClaudeAnchor-*.zip`, so keep those names. GitHub turns spaces in asset names into dots. Windows builds are unsigned, so SmartScreen warns on first run.

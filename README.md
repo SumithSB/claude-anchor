@@ -1,8 +1,11 @@
-# Claude Anchor
+# Anchor
+
+*Formerly Claude Anchor.*
+
 
 An app for macOS, Windows and Linux that routes Claude Code to the right Claude account for each folder, shows rate limits and usage, and continues a conversation on another account. Use it from the menu bar (or the system tray on Windows and Linux), a floating button, or a pop-out panel. The screenshots show the macOS app.
 
-![Claude Anchor in 26 seconds](docs/tour.gif)
+![Anchor in 26 seconds](docs/tour.gif)
 
 *[Download the video with sound](docs/tour.mp4). Still frame: [`docs/tour.jpg`](docs/tour.jpg).*
 
@@ -69,7 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/SumithSB/claude-anchor/main/install
 Or with Homebrew:
 
 ```sh
-brew install --cask sumithsb/tap/claude-anchor
+brew install --cask sumithsb/tap/anchor
 ```
 
 Prefer to read the script first:
@@ -138,10 +141,10 @@ Open a new terminal after install so the shell hook loads.
 Homebrew users:
 
 ```sh
-brew update && brew upgrade --cask claude-anchor
+brew update && brew upgrade --cask anchor
 ```
 
-The upgrade quits Claude Anchor. Open it again from Applications (or Spotlight) afterwards.
+The upgrade quits Anchor. If you installed the old `claude-anchor` cask, `brew update` moves you to `anchor` on its own. Open it again from Applications (or Spotlight) afterwards.
 
 Curl installer users re-run the installer. It quits the running app, installs the new version and opens it:
 
@@ -149,7 +152,7 @@ Curl installer users re-run the installer. It quits the running app, installs th
 curl -fsSL https://raw.githubusercontent.com/SumithSB/claude-anchor/main/install.sh | bash
 ```
 
-`brew upgrade` only knows about apps Homebrew installed. If it says `Cask 'claude-anchor' is not installed`, the app came from the curl installer, a downloaded zip or a source build. Either re-run the installer above, or switch to Homebrew so `brew upgrade` works from then on:
+`brew upgrade` only knows about apps Homebrew installed. If it says `Cask 'anchor' is not installed`, the app came from the curl installer, a downloaded zip or a source build. Either re-run the installer above, or switch to Homebrew so `brew upgrade` works from then on:
 
 ```sh
 brew install --cask --force sumithsb/tap/claude-anchor
@@ -263,7 +266,7 @@ Bypass the shell function with `CLAUDE_ANCHOR_OFF=1` or by exporting `CLAUDE_CON
 
 ## Codex
 
-Claude Anchor can also route the Codex CLI (`codex`) and the Codex extension in VS Code. Codex support is macOS only for now.
+Anchor can also route the Codex CLI (`codex`) and the Codex extension in VS Code. Codex support is macOS only for now.
 
 - **Codex accounts are separate berths.** Each one has its own default and its own folder rules. A Claude rule and a Codex rule can name the same folder. The **Claude | Codex** switch above the harbor chooses which tool's accounts the harbor shows.
 - **Your existing `~/.codex` is the Codex primary.** It keeps its login, history and config. Nothing is moved.
@@ -349,8 +352,8 @@ The macOS list above is the full set. Windows and Linux touch these paths instea
 - `Documents\PowerShell` and `Documents\WindowsPowerShell`: `Microsoft.PowerShell_profile.ps1` in each, with one marked line, only where PowerShell's execution policy allows scripts (the profile is created if missing). Under Restricted or AllSigned the line is removed, and a file that held only that line is deleted. A profile that isn't UTF-8 (for example UTF-16) is left alone with a note. Your execution policy is never changed.
 - `HKCU\Software\Microsoft\Command Processor`, value `AutoRun`: only touched to remove the `doskey claude=…` macro that earlier versions added. Anything else in the value is kept.
 - `%APPDATA%\<editor>\User\settings.json` for VS Code, Cursor, Code - Insiders and VSCodium, if the file exists. Backup: `settings.json.anchor-backup`.
-- `%LOCALAPPDATA%\Claude Anchor\`: the per-user app install.
-- `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, a "Claude Anchor" value, when Start at login is on.
+- `%LOCALAPPDATA%\Anchor\`: the per-user app install.
+- `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, an "Anchor" value, when Start at login is on.
 
 **Credentials on Windows and Linux** are read from `.credentials.json` in each account's config folder (`~/.claude` for the primary account, `~/.claude-anchor/accounts/<id>` for the others). That is Claude Code's own file. The app reads the token for the usage check and sends it only to `api.anthropic.com`. It does not copy or store it.
 
