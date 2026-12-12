@@ -102,7 +102,56 @@ extension AppModel {
         return l
     }
 
-    /// Codex limits come from the newest rollout event, no network. Windows map by length (300 min = 5h, 10080 = weekly).
+    /// Live Codex limits: asks Codex's own app server (`account/rateLimits/read`), so Codex keeps owning its sign-in.
+    /// Read-only, no turn is started. Nil on any failure (old Codex, signed out, offline, 20 s timeout).
+    nonisolated static func codexLive(exe: String, home: String?) -> CodexLimitSnapshot? {
+        let p = Process(), inp = Pipe(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = ["app-server"]
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+        env["CODEX_HOME"] = home
+        p.environment = env
+        p.standardInput = inp; p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let kill = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: kill)
+        defer { kill.cancel(); try? inp.fileHandleForWriting.close(); if p.isRunning { p.terminate() } }
+        let req = [#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"anchor","version":"1"}}}"#,
+                   #"{"jsonrpc":"2.0","method":"initialized"}"#,
+                   #"{"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read"}"#].joined(separator: "\n") + "\n"
+        try? inp.fileHandleForWriting.write(contentsOf: Data(req.utf8))
+        var buf = Data()
+        while buf.count < 1 << 20, case let chunk = out.fileHandleForReading.availableData, !chunk.isEmpty {   // returns as data arrives; empty at EOF
+            buf.append(chunk)
+            while let nl = buf.firstIndex(of: 10) {
+                let line = buf[buf.startIndex..<nl]; buf.removeSubrange(buf.startIndex...nl)
+                guard let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any], o["id"] as? Int == 2 else { continue }
+                return codexLiveSnapshot(o, now: Date())
+            }
+        }
+        return nil
+    }
+
+    /// The `account/rateLimits/read` response to a snapshot; nil for an error or no windows.
+    nonisolated static func codexLiveSnapshot(_ o: [String: Any], now: Date) -> CodexLimitSnapshot? {
+        guard let rl = (o["result"] as? [String: Any])?["rateLimits"] as? [String: Any] else { return nil }
+        func win(_ k: String) -> CodexLimitSnapshot.Window? {
+            guard let w = rl[k] as? [String: Any], let pct = (w["usedPercent"] as? NSNumber)?.doubleValue,
+                  let mins = (w["windowDurationMins"] as? NSNumber)?.intValue else { return nil }
+            return .init(percent: pct, minutes: mins, resetsAt: (w["resetsAt"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        let s = CodexLimitSnapshot(primary: win("primary"), secondary: win("secondary"),
+                                   plan: (rl["planType"] as? String).map { String($0.prefix(24)) }, at: now.timeIntervalSince1970)
+        return s.primary == nil && s.secondary == nil ? nil : s
+    }
+
+    /// "30-day", "1-day", "8-hour" for a window that isn't weekly; nil for the weekly one.
+    nonisolated static func windowTitle(minutes: Int) -> String? {
+        minutes == 10080 ? nil : minutes % 1440 == 0 ? "\(minutes / 1440)-day" : "\(max(1, minutes / 60))-hour"
+    }
+
+    /// Codex limits from the newest snapshot (live read or rollout event). Windows map by length (300 min = 5h, 10080 = weekly).
     nonisolated static func codexLimits(_ s: CodexLimitSnapshot?, now: Date) -> Limits {
         guard let s else { return Limits(fiveHour: nil, weekly: nil, fetchedAt: now) }
         let ws = [s.primary, s.secondary].compactMap { $0 }.sorted { $0.minutes < $1.minutes }
@@ -116,6 +165,7 @@ extension AppModel {
         }
         let at = Date(timeIntervalSince1970: s.at)
         var l = Limits(fiveHour: win(five), weekly: win(week), fetchedAt: at)
+        l.longTitle = week.flatMap { windowTitle(minutes: $0.minutes) }
         if now.timeIntervalSince(at) > 5 * 3600 {
             let f = RelativeDateTimeFormatter(); f.unitsStyle = .full
             l.note = "From Codex's last run, \(f.localizedString(for: at, relativeTo: now))."
@@ -332,6 +382,16 @@ extension AppModel {
         assert(swapped.fiveHour?.percent == 70 && swapped.weekly?.percent == 10, "mapped by window length, not order")
         assert(codexLimits(snap(now, 1, 60, 2, 1000, reset: now.addingTimeInterval(60)), now: now).fiveHour?.percent == 1, "other lengths: shorter is the 5h one")
         assert(codexLimits(snap(now.addingTimeInterval(-6 * 3600), 5, 300, 6, 10080, reset: now.addingTimeInterval(60)), now: now).note?.hasPrefix("From Codex's last run, ") == true)
+        // Live read: the free plan's single 30-day window lands in the long slot with its own title.
+        let liveJSON = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":43200,"resetsAt":1799687599},"secondary":null,"planType":"free"}}}"#
+        let lo = try! JSONSerialization.jsonObject(with: Data(liveJSON.utf8)) as! [String: Any]
+        let ls = codexLiveSnapshot(lo, now: now)
+        assert(ls?.primary?.minutes == 43200 && ls?.plan == "free" && ls?.at == now.timeIntervalSince1970)
+        let ll = codexLimits(ls, now: now)
+        assert(ll.fiveHour == nil && ll.weekly?.percent == 12 && ll.longTitle == "30-day" && ll.note == nil, "free plan: one 30-day window")
+        assert(codexLiveSnapshot(["id": 2, "error": ["message": "x"]], now: now) == nil)
+        assert(windowTitle(minutes: 10080) == nil && windowTitle(minutes: 1440) == "1-day" && windowTitle(minutes: 480) == "8-hour")
+        assert(codexLimits(snap(now, 56, 300, 23, 10080, reset: now.addingTimeInterval(60)), now: now).longTitle == nil)
         let none = codexLimits(nil, now: now)
         assert(none.fiveHour == nil && none.weekly == nil && none.error == nil)
         print("Limits selfTest OK")
@@ -363,18 +423,24 @@ extension AppModel {
         AnchorRuntime.limitsAttempted = true
         // An account removed while its check ran must not come back.
         for (id, l) in results where accounts.contains(where: { $0.id == id && !$0.pending }) { limits[id] = l }
-        // Codex: local numbers only. Never the Anthropic endpoint or the Keychain.
+        // Codex: Codex's own app server for live numbers (at most every 5 min per account), else the newest rollout
+        // event. Never the Anthropic endpoint or the Keychain.
         let now = Date()
         for a in codexAccounts where !a.pending {
-            let signedIn = await Task.detached {
-                if Self.codexAuth(dir: a.dir) != nil { return true }
-                guard let exe = Self.codexPath() else { return false }
-                return Self.codexRun(exe, ["login", "status"], home: a.configDirEnv)
+            let due = now.timeIntervalSince(CodexRuntime.liveAsked[a.id] ?? .distantPast) > 300
+            if due { CodexRuntime.liveAsked[a.id] = now }
+            let (signedIn, live) = await Task.detached { () -> (Bool, CodexLimitSnapshot?) in
+                let exe = Self.codexPath()
+                let signedIn = Self.codexAuth(dir: a.dir) != nil
+                    || exe.map { Self.codexRun($0, ["login", "status"], home: a.configDirEnv) } == true
+                return (signedIn, signedIn && due ? exe.flatMap { Self.codexLive(exe: $0, home: a.configDirEnv) } : nil)
             }.value
             guard codexAccounts.contains(where: { $0.id == a.id && !$0.pending }) else { continue }
+            if let live { CodexRuntime.live[a.id] = live }
+            let snap = [CodexRuntime.live[a.id], usage.codexLimits(for: a.id)].compactMap { $0 }.max { $0.at < $1.at }
             limits[a.id] = !signedIn
                 ? Limits(fiveHour: nil, weekly: nil, fetchedAt: now, error: "\(a.name) isn't signed in to Codex.", needsSignIn: true)
-                : Self.codexLimits(usage.codexLimits(for: a.id), now: now)
+                : Self.codexLimits(snap, now: now)
         }
         // A kept-over result still has its old fetchedAt; only a real fetch counts as "updated".
         if results.values.contains(where: { $0.error == nil && $0.fetchedAt >= started }) { lastRefreshed = Date() }
@@ -452,7 +518,7 @@ extension AppModel {
                 guard !wasFresh, seenBefore, config.notifyFresh,
                       Bundle.main.bundleIdentifier != nil else { continue }
                 let c = UNMutableNotificationContent()
-                c.title = "Claude Anchor"
+                c.title = "Anchor"
                 c.body = a.id == config.defaultID(a.kind) ? "\(a.name)'s 5-hour window reset. You're on a full window."
                                                   : "\(a.name)'s 5-hour window reset. Full window available."
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
@@ -509,7 +575,7 @@ extension AppModel {
         banner = text
         if Bundle.main.bundleIdentifier != nil {
             let c = UNMutableNotificationContent()
-            c.title = "Claude Anchor"
+            c.title = "Anchor"
             c.body = text
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
         }
@@ -520,4 +586,8 @@ extension AppModel {
 @MainActor enum LimitsRuntime { static var running = false, again = false; static var lastAttempt: Date? }
 
 /// Codex's own overflow cooldown, beside AnchorRuntime.lastMove (Claude's).
-@MainActor enum CodexRuntime { static var lastMove: Date? }
+@MainActor enum CodexRuntime {
+    static var lastMove: Date?
+    static var live: [String: CodexLimitSnapshot] = [:]   // accountID -> last live read
+    static var liveAsked: [String: Date] = [:]
+}

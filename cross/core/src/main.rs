@@ -153,7 +153,7 @@ fn usage(rest: &[&str]) -> R {
     let s = load();
     let idx = UsageIndex::open(s.paths.usage(), s.paths.copied());
     idx.scan(&s.config.accounts)?;
-    for r in idx.rows(by, days, &s.config.accounts, &s.config.removed_names, &s.paths.home) {
+    for r in idx.rows(by, days, &s.config.accounts, &s.paths.home) {
         println!("{:<40} {:>12} tokens {:>9}", r.label, r.tokens, format!("${:.2}", r.cost));
     }
     Ok(())

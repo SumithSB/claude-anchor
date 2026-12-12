@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Claude Anchor button</title>
+<title>Anchor button</title>
 <link rel="stylesheet" href="app.css">
 <style>
   html, body { background: transparent; width: 56px; height: 56px; overflow: hidden; }
@@ -26,7 +26,7 @@
 </style>
 </head>
 <body>
-<button id="fab" aria-label="Claude Anchor"></button>
+<button id="fab" aria-label="Anchor"></button>
 <script type="module">
   if (!window.__TAURI__) (await import("./mock.js")).installMock();
   const { flagSVG, anchorSVG } = await import("./flags.js");
@@ -50,11 +50,11 @@
     const others = S.config.accounts.filter((x) => !x.pending && x.id !== a?.id && isFresh(S.limits[x.id]));
     const fresh = (a && isFresh(l)) || others.length > 0;
     const lv = level(p ?? 0), C = 2 * Math.PI * 18.5;
-    let tip = a ? a.name : "Claude Anchor";
+    let tip = a ? a.name : "Anchor";
     if (w) { tip += ` · 5h ${Math.round(p)}%`; const c = w.resetsAt && countdown(w.resetsAt); if (c) tip += ` · resets in ${c}`; }
     if (a && isFresh(l)) tip += " · full 5h window";
     if (others.length === 1) tip += ` · ${others[0].name} is fresh`; else if (others.length > 1) tip += ` · ${others.length} fresh`;
-    fab.title = tip; fab.setAttribute("aria-label", "Claude Anchor. " + tip);
+    fab.title = tip; fab.setAttribute("aria-label", "Anchor. " + tip);
     fab.innerHTML =
       (fresh ? `<span class="glow"></span>` : "") +
       `<svg class="ringsvg" viewBox="0 0 42 42" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--g-${lv}-a)"/><stop offset="1" stop-color="var(--g-${lv}-b)"/></linearGradient></defs>` +

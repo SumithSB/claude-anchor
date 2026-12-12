@@ -205,7 +205,7 @@ fn windows_uninstall(paths: &Paths, r: &mut Report) {
 /// Windows: the shim and PATH entry, the old AutoRun macro removed, profile lines only where PowerShell can run them.
 /// Elsewhere: the hook line in every rc file.
 pub fn install_hook(paths: &Paths) -> Result<Report, String> {
-    if cfg!(target_os = "macos") { return Err("On macOS the Claude Anchor app installs its own shell hook.".into()); }
+    if cfg!(target_os = "macos") { return Err("On macOS the Anchor app installs its own shell hook.".into()); }
     #[cfg(windows)]
     let (keep, drop) = by_policy(files(paths));
     #[cfg(not(windows))]

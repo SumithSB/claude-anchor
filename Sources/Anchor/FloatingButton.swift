@@ -23,7 +23,7 @@ enum FloatingFormat {
     }
 
     @MainActor static func tip(_ model: AppModel) -> String {
-        guard let a = model.active else { return "Claude Anchor" }
+        guard let a = model.active else { return "Anchor" }
         var parts = [a.name]
         if let w = model.limits[a.id]?.fiveHour {
             parts.append("5h \(Int(w.percent.rounded()))%")
@@ -108,7 +108,7 @@ enum FloatingFormat {
         .shadow(color: .black.opacity(0.28), radius: 7, x: 0, y: 4)
         .frame(width: 56, height: 56)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Claude Anchor")
+        .accessibilityLabel("Anchor")
         .accessibilityValue(FloatingFormat.tip(model))
     }
 }
@@ -163,6 +163,12 @@ enum FloatingFormat {
                 }
                 .buttonStyle(ClayButtonStyle(fill: Clay.fresh, ink: Clay.freshInk))
                 .accessibilityLabel("Anchor at \(f.name), full 5-hour window")
+            }
+            if Updater.shared.updateAvailable, let l = Updater.shared.latest {
+                Button { Updater.shared.install() } label: {
+                    Label("Update to Anchor \(l)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ClayButtonStyle(fill: Clay.accent, ink: Clay.accentInk))
             }
             HStack {
                 Button(action: onOpenFull) {

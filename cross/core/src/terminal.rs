@@ -68,7 +68,7 @@ fn launch(cwd: &str, config_dir: Option<&str>, account_id: &str, sid: &str, comp
         .args(["-e", &format!("tell application \"Terminal\" to do script \"{cmd}\""), "-e", "tell application \"Terminal\" to activate"])
         .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
     if ok { Ok(()) } else {
-        Err("Couldn't open Terminal. Allow Claude Anchor to control Terminal in System Settings > Privacy & Security > Automation, then try again.".into())
+        Err("Couldn't open Terminal. Allow Anchor to control Terminal in System Settings > Privacy & Security > Automation, then try again.".into())
     }
 }
 

@@ -1,6 +1,6 @@
 # User guide
 
-This guide walks through the common tasks in Claude Anchor 0.3. For what the app touches on disk and the settings reference, see the [README](../README.md).
+This guide walks through the common tasks in Anchor. For what the app touches on disk and the settings reference, see the [README](../README.md).
 
 Contents:
 
@@ -221,13 +221,13 @@ The continued conversation runs on the target account, so its usage is counted t
 
 ### `brew upgrade` says the cask is not installed
 
-`Error: Cask 'claude-anchor' is not installed` means Homebrew didn't install the app on this Mac (it came from the curl installer, a zip or a source build). Re-run the curl installer to upgrade, or switch to Homebrew:
+`Error: Cask 'anchor' is not installed` means Homebrew didn't install the app on this Mac (it came from the curl installer, a zip or a source build). Re-run the curl installer to upgrade, or switch to Homebrew:
 
 ```sh
-brew install --cask --force sumithsb/tap/claude-anchor
+brew install --cask --force sumithsb/tap/anchor
 ```
 
-After that, `brew upgrade --cask claude-anchor` works. Your settings and accounts in `~/.claude-anchor` are kept either way.
+After that, `brew upgrade --cask anchor` works. Your settings and accounts in `~/.claude-anchor` are kept either way.
 
 ### The menu is not updating
 
@@ -268,7 +268,7 @@ The sign-in window stays open after a failure and shows the exit code. Copy what
 ### Notifications do not appear
 
 - Check the fresh-reset notification setting (`notifyFresh`) in Settings.
-- Check macOS notification permission for Claude Anchor in System Settings > Notifications.
+- Check macOS notification permission for Anchor in System Settings > Notifications.
 
 ### Uninstall
 

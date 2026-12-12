@@ -18,6 +18,7 @@ import AppKit
             AppModel.wrapperSelfTest()
             AppModel.codexWrapperSelfTest()
             AppModel.codexAccountsSelfTest()
+            Updater.selfTest()
             exit(0)
         }
         MainActor.assumeIsolated { AnchorApp.main() }
@@ -124,6 +125,8 @@ extension AppModel {
         shoot(freshScenario(), dark: false, to: prefix + "-fresh.png")
         shoot(freshScenario(), dark: true, to: prefix + "-fresh-dark.png")
         shoot(six, dark: false, to: prefix + "-popout.png", view: AnyView(PopoverView(popout: true)), width: 400, height: 760)
+        shoot(three, dark: false, to: prefix + "-appearance.png", view: AnyView(AppearancePane().environment(\.inSettingsWindow, true).environment(\.isPopout, true)), width: 520, height: 420)
+        shoot(three, dark: false, to: prefix + "-about.png", view: AnyView(AboutPane().environment(\.inSettingsWindow, true).environment(\.isPopout, true)), width: 520, height: 560)
         floating(prefix: prefix)
     }
 

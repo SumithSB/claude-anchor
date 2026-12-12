@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build "Claude Anchor.app" (universal if possible, release). --install copies it to /Applications (or ~/Applications) and opens it.
+# Build "Anchor.app" (universal if possible, release). --install copies it to /Applications (or ~/Applications) and opens it.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-APP_NAME="Claude Anchor"
+APP_NAME="Anchor"
 # build.noindex: Spotlight and Launchpad skip it, so dev builds never show up as a second copy of the app.
 APP="build.noindex/${APP_NAME}.app"
 INSTALL=0
@@ -37,7 +37,8 @@ if [[ $INSTALL -eq 1 ]]; then
   DEST=/Applications
   [[ -w $DEST ]] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
   osascript -e "quit app \"${APP_NAME}\"" >/dev/null 2>&1 || true
-  rm -rf "${DEST:?}/${APP_NAME}.app"
+  osascript -e 'quit app "Claude Anchor"' >/dev/null 2>&1 || true   # name before 0.8
+  rm -rf "${DEST:?}/${APP_NAME}.app" "${DEST:?}/Claude Anchor.app"
   cp -R "$APP" "$DEST/"
   open "$DEST/${APP_NAME}.app"
   echo "installed to $DEST/${APP_NAME}.app"

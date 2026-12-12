@@ -2,7 +2,7 @@
 
 use crate::model::Account;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -213,12 +213,13 @@ impl UsageIndex {
             .map_err(|e| crate::fsx::reason(&e))
     }
 
-    pub fn rows(&self, by: GroupBy, days: u32, accounts: &[Account], removed: &BTreeMap<String, String>, home: &Path) -> Vec<UsageRow> {
+    /// Removed accounts' usage is left out of every grouping.
+    pub fn rows(&self, by: GroupBy, days: u32, accounts: &[Account], home: &Path) -> Vec<UsageRow> {
         let cutoff = day_of(chrono::Local::now() - chrono::Duration::days(days.max(1) as i64 - 1));
         let mut groups: HashMap<String, (u64, u64, f64)> = HashMap::new();
         for (k, a) in &self.lock().state.agg {
             let p: Vec<&str> = k.split(SEP).collect();
-            if p.len() != 4 || p[0] < cutoff.as_str() { continue }
+            if p.len() != 4 || p[0] < cutoff.as_str() || !accounts.iter().any(|a| a.id == p[1]) { continue }
             let id = match by { GroupBy::Account => p[1], GroupBy::Project => p[2], GroupBy::Model => p[3] };
             let g = groups.entry(id.into()).or_default();
             g.0 += a.input + a.output + a.cache_read + a.cache_write;
@@ -226,8 +227,7 @@ impl UsageIndex {
             g.2 += a.cost;
         }
         let label = |id: &str| match by {
-            GroupBy::Account => accounts.iter().find(|a| a.id == id).map(|a| a.name.clone())
-                .or_else(|| removed.get(id).map(|n| format!("{n} (removed)"))).unwrap_or_else(|| id.into()),
+            GroupBy::Account => accounts.iter().find(|a| a.id == id).map_or_else(|| id.into(), |a| a.name.clone()),
             GroupBy::Project => crate::paths::abbreviate(Path::new(id), home),
             GroupBy::Model => Self::pretty_model(id),
         };
@@ -296,7 +296,7 @@ mod tests {
     fn acct(id: &str, dir: &Path) -> Account {
         Account { id: id.into(), name: id.to_uppercase(), flag: "a".into(), dir: dir.display().to_string(), email: None, plan: None, pending: false }
     }
-    fn totals(ix: &UsageIndex, by: GroupBy, a: &[Account]) -> Vec<UsageRow> { ix.rows(by, 1, a, &BTreeMap::new(), Path::new("/h")) }
+    fn totals(ix: &UsageIndex, by: GroupBy, a: &[Account]) -> Vec<UsageRow> { ix.rows(by, 1, a, Path::new("/h")) }
 
     #[test]
     fn names_and_prices() {
@@ -342,9 +342,9 @@ mod tests {
         assert!((son[0].cost - (400.0 * 2.0 * 1.25 + 600.0 * 2.0 * 2.0) / 1e6).abs() < 1e-12);
 
         let old = tmp.path().join("old.json");
-        std::fs::write(&old, r#"{"agg":{"2026-10-01\u001f/a\u001f/w\u001fclaude-opus-5-5":{"input":0,"output":1000000,"cache_read":1000000,"cache_write":1000000,"cost":999}},"files":{},"recent":[]}"#).unwrap();
+        std::fs::write(&old, r#"{"agg":{"2026-10-01\u001fa\u001f/w\u001fclaude-opus-5-5":{"input":0,"output":1000000,"cache_read":1000000,"cache_write":1000000,"cost":999}},"files":{},"recent":[]}"#).unwrap();
         let ix = UsageIndex::open(old.clone(), tmp.path().join("c"));
-        let r = ix.rows(GroupBy::Model, 400, &accts, &BTreeMap::new(), Path::new("/h"));
+        let r = ix.rows(GroupBy::Model, 400, &accts, Path::new("/h"));
         assert!((r[0].cost - (20.0 + 0.2 + 8.0)).abs() < 1e-9, "{}", r[0].cost);
         ix.scan(&[]).unwrap();
         assert!(std::fs::read_to_string(&old).unwrap().contains("\"pricing\":2"));
@@ -401,13 +401,12 @@ mod tests {
         ix.scan(&accts).unwrap();
         assert_eq!(totals(&ix, GroupBy::Account, &accts).len(), 1);
 
-        // persisted state reloads; project labels abbreviate; removed accounts keep a label
+        // persisted state reloads; project labels abbreviate; removed accounts drop out
         let ix2 = UsageIndex::open(tmp.path().join("store/usage.json"), tmp.path().join("store/copied"));
         ix2.scan(&accts).unwrap();
         assert_eq!(totals(&ix2, GroupBy::Account, &accts)[0].tokens, 1143);
-        let r = ix2.rows(GroupBy::Project, 1, &accts, &BTreeMap::new(), Path::new("/w"));
+        let r = ix2.rows(GroupBy::Project, 1, &accts, Path::new("/w"));
         assert_eq!(r[0].label, format!("~{}x", std::path::MAIN_SEPARATOR));
-        let rm = BTreeMap::from([("a".to_string(), "Old".to_string())]);
-        assert_eq!(ix2.rows(GroupBy::Account, 1, &[], &rm, Path::new("/h"))[0].label, "Old (removed)");
+        assert!(ix2.rows(GroupBy::Model, 1, &[], Path::new("/h")).is_empty());
     }
 }

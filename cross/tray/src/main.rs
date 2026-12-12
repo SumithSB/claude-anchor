@@ -1,10 +1,10 @@
-//! Claude Anchor tray app (Windows, Linux; also runs on macOS for development). Thin layer over anchor-core:
+//! Anchor tray app (Windows, Linux; also runs on macOS for development). Thin layer over anchor-core:
 //! one shared state, commands that return the new `State` JSON, and an event after every change.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod shell;
 
-use anchor_core::{accounts, editor, hook, limits, model::Limits, paths::Paths, usage::{GroupBy, UsageIndex}};
+use anchor_core::{accounts, editor, hook, limits, model::Limits, paths::Paths, update, usage::{GroupBy, UsageIndex}};
 use anchor_core::accounts::Store;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -38,6 +38,11 @@ struct Inner {
     last_move: Option<Instant>, // last automatic default switch (10 minute throttle)
     pinned: bool,
     last_hide: Option<Instant>,
+    latest: Option<String>,        // newest release, from the update check
+    update_checked: Option<i64>,   // unix seconds of the last successful check
+    update_checking: bool,
+    update_failed: bool,
+    system_accent: Option<String>, // "#RRGGBB" from the OS, read when a window opens
     watcher: Option<notify::RecommendedWatcher>,
     wtx: mpsc::Sender<()>,
 }
@@ -60,7 +65,7 @@ fn push(app: &AppHandle, g: &Inner) -> Value {
     signing.sort();
     let s = json!({
         "config": c, "limits": g.store.limits,
-        "usageRows": g.usage.rows(g.group_by, g.range_days, &c.accounts, &c.removed_names, &g.store.paths.home),
+        "usageRows": g.usage.rows(g.group_by, g.range_days, &c.accounts, &g.store.paths.home),
         "groupBy": by, "rangeDays": g.range_days, "lastSession": g.usage.last_session(),
         "overflowSuggestion": g.overflow_suggestion, "banner": g.banner, "signingIn": signing,
         "cliInstalled": accounts::claude_fast_path(&g.store.paths).is_some(),
@@ -68,6 +73,9 @@ fn push(app: &AppHandle, g: &Inner) -> Value {
         "loginItem": app.autolaunch().is_enabled().unwrap_or(false),
         "wayland": shell::wayland(), "platform": std::env::consts::OS.replace("darwin", "macos"),
         "home": g.store.paths.home, "version": env!("CARGO_PKG_VERSION"), "pinned": g.pinned,
+        "latestVersion": g.latest, "updateAvailable": g.latest.as_deref().is_some_and(|l| update::is_newer(l, env!("CARGO_PKG_VERSION"))),
+        "updateChecked": g.update_checked, "updateChecking": g.update_checking, "updateFailed": g.update_failed,
+        "systemAccent": g.system_accent,
     });
     let _ = app.emit("state", &s);
     shell::update_tray(app, g, s["loginItem"].as_bool().unwrap_or(false));
@@ -95,7 +103,7 @@ fn run(app: &AppHandle, f: impl FnOnce(&mut Inner) -> Result<(), String>) -> Res
 }
 
 fn notify(app: &AppHandle, body: &str) {
-    let _ = app.notification().builder().title("Claude Anchor").body(body).show();
+    let _ = app.notification().builder().title("Anchor").body(body).show();
 }
 
 fn clamp_refresh(s: i64) -> i64 {
@@ -353,6 +361,16 @@ fn set_setting(app: AppHandle, key: String, value: Value) -> Result<Value, Strin
             "floatingSnap" => c.floating_snap = b()?,
             "floatingFade" => c.floating_fade = b()?,
             "showAPIPrices" => c.show_api_prices = Some(b()?),
+            "showHarbor" => c.show_harbor = Some(b()?),
+            "checkUpdates" => c.check_updates = Some(b()?),
+            // null follows the system
+            "accent" => c.accent = match value.as_str() {
+                None => None,
+                Some(v) if v.len() == 7 && v.starts_with('#') && v[1..].chars().all(|c| c.is_ascii_hexdigit()) => Some(v.to_string()),
+                Some(v) if ["system", "teal", "indigo", "purple", "pink", "orange", "graphite"].contains(&v) => Some(v.to_string()),
+                Some(_) => return Err("Unknown colour.".into()),
+            },
+            "theme" => c.theme = match value.as_str() { None => None, Some(v @ ("light" | "dark")) => Some(v.to_string()), Some(_) => return Err("Unknown theme.".into()) },
             _ => return Err(format!("Unknown setting {key}.")),
         }
         g.store.save()
@@ -412,12 +430,57 @@ fn open_main_near_button(app: AppHandle) { shell::show_main_near_button(&app); }
 #[tauri::command]
 fn quit(app: AppHandle) { app.exit(0); }
 
+#[tauri::command]
+fn open_settings(app: AppHandle, section: Option<String>) { shell::show_settings(&app, section.as_deref().unwrap_or("general")); }
+
+#[tauri::command]
+fn check_updates(app: AppHandle) -> Value { spawn_update_check(&app, true); get_state(app) }
+
+/// Windows: runs the installer in a visible PowerShell window (it downloads, checks the checksum and restarts the app).
+/// Linux: opens the releases page.
+#[tauri::command]
+fn install_update(app: AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = &app;
+        let cmd = format!("irm https://raw.githubusercontent.com/{}/main/install.ps1 | iex", update::REPO);
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &cmd])
+            .creation_flags(0x0000_0010) // CREATE_NEW_CONSOLE
+            .spawn().map(|_| ()).map_err(|e| format!("Couldn't start the installer: {e}."))
+    }
+    #[cfg(not(windows))]
+    open_url(app, format!("https://github.com/{}/releases/latest", update::REPO))
+}
+
+/// Checks GitHub at most once a day unless `force`; off when the user turned checks off.
+fn spawn_update_check(app: &AppHandle, force: bool) {
+    let go = with(app, |g| {
+        let on = g.store.config.check_updates.unwrap_or(true);
+        let due = g.update_checked.is_none_or(|t| chrono::Utc::now().timestamp() - t > 6 * 3600);
+        if g.update_checking || !(force || (on && due)) { return false; }
+        g.update_checking = true; g.update_failed = false; push(app, g);
+        true
+    });
+    if !go { return; }
+    let a = app.clone();
+    spawn(move || {
+        let r = update::latest_release();
+        with(&a, |g| {
+            g.update_checking = false;
+            match r { Ok(v) => { g.latest = Some(v); g.update_checked = Some(chrono::Utc::now().timestamp()); } Err(_) => g.update_failed = true }
+            push(&a, g);
+        });
+    });
+}
+
 /// `anchor` next to this executable (Tauri puts the sidecar there; debug builds find target/debug/anchor).
 #[cfg(not(target_os = "macos"))]
 fn sidecar() -> Result<std::path::PathBuf, String> {
     let name = if cfg!(windows) { "anchor.exe" } else { "anchor" };
     let p = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(name);
-    if p.metadata().is_ok_and(|m| m.len() > 0) { Ok(p) } else { Err(format!("The anchor helper is missing ({}). Reinstall Claude Anchor.", p.display())) }
+    if p.metadata().is_ok_and(|m| m.len() > 0) { Ok(p) } else { Err(format!("The anchor helper is missing ({}). Reinstall Anchor.", p.display())) }
 }
 
 fn main() {
@@ -433,7 +496,7 @@ fn main() {
             get_state, refresh, set_default, add_account, sign_in, cancel_sign_in, sign_out_primary, remove_account,
             rename_account, set_flag, move_account, add_rule, remove_rule, set_rule_overflow, pick_folder, set_setting,
             set_editor_integration, set_login_item, set_usage_view, continue_session, dismiss_banner, open_url,
-            toggle_pin, open_main_near_button, quit
+            toggle_pin, open_main_near_button, quit, open_settings, check_updates, install_update
         ])
         .on_window_event(shell::on_window_event)
         .setup(move |app| {
@@ -451,7 +514,7 @@ fn main() {
                 // Editors are on by default: the first launch that finds VS Code or Cursor routes them too.
                 if store.config.editor_integration.is_none() && editor::settings_files(&store.paths).iter().any(|f| f.exists()) {
                     banner = Some(match store.set_editor_integration(true) {
-                        Ok(()) => "VS Code and Cursor now use Claude Anchor for new conversations. You can turn this off in Settings.".into(),
+                        Ok(()) => "VS Code and Cursor now use Anchor for new conversations. You can turn this off in Settings.".into(),
                         Err(e) => e,
                     });
                 }
@@ -464,6 +527,7 @@ fn main() {
                 store, usage, group_by: GroupBy::Account, range_days: 7, overflow_suggestion: None, banner,
                 signing_in: HashMap::new(), is_refreshing: false, last_refreshed: None, limits_busy: false, limits_again: false, last_attempt: None, fresh_notified: HashSet::new(),
                 last_move: None, pinned: false, last_hide: None, watcher: None, wtx: wtx.clone(),
+                latest: None, update_checked: None, update_checking: false, update_failed: false, system_accent: update::system_accent(),
             };
             restart_watch(&mut inner);
             app.manage(Mutex::new(inner));
@@ -485,11 +549,13 @@ fn main() {
                     if w.is_some() { with(&a, |g| { g.banner = w; push(&a, g); }); }
                 });
             }
+            let u = h.clone();
+            spawn(move || loop { spawn_update_check(&u, false); sleep(Duration::from_secs(3600)); });
             spawn(move || { rescan(&h); refresh_limits(&h); });
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to build Claude Anchor")
+        .expect("failed to build Anchor")
         .run(|_, e| {
             // Closing every window must not quit a tray app; `quit` exits with a code.
             if let tauri::RunEvent::ExitRequested { api, code: None, .. } = e { api.prevent_exit(); }

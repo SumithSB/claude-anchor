@@ -49,7 +49,7 @@ impl Store {
         } else {
             s.seed(false);
             s.save_blocked = true;
-            let msg = format!("Your settings file was unreadable and couldn't be backed up. Fix or remove {}, then reopen Claude Anchor.", abbreviate(&file, &s.paths.home));
+            let msg = format!("Your settings file was unreadable and couldn't be backed up. Fix or remove {}, then reopen Anchor.", abbreviate(&file, &s.paths.home));
             (s, Some(msg))
         }
     }
@@ -351,7 +351,7 @@ fn login_command(paths: &Paths, exe: &Path) -> Result<Command, String> {
     use std::os::windows::process::CommandExt;
     let me = Some(paths.bin().join("anchor.exe")).filter(|p| p.is_file())
         .or_else(|| std::env::current_exe().ok().filter(|p| p.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("anchor"))))
-        .ok_or("Claude Anchor isn't fully installed. Reopen the app, then try again.")?;
+        .ok_or("Anchor isn't fully installed. Reopen the app, then try again.")?;
     let mut c = Command::new(me);
     c.arg("exec");
     if unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() }.is_null() { c.arg("--pause").creation_flags(0x10); } // CREATE_NEW_CONSOLE

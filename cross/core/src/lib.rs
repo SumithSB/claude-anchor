@@ -15,3 +15,4 @@ pub mod terminal;
 pub mod hook;
 pub mod winenv;
 pub mod exec;
+pub mod update;

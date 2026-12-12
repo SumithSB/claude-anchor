@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, PhysicalPosition, Window, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Window, WindowEvent, Wry};
 use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
@@ -50,9 +50,9 @@ pub fn update_tray(app: &AppHandle, g: &Inner, login_item: bool) {
     if let Some(t) = app.tray_by_id("tray") {
         let _ = t.set_icon(Some(Image::new_owned(ring(pct), 64, 64)));
         let tip = match (a, pct) {
-            (Some(a), Some(p)) => format!("Claude Anchor — {} 5h {}%", a.name, p.round() as i64),
-            (Some(a), None) => format!("Claude Anchor — {}", a.name),
-            _ => "Claude Anchor".into(),
+            (Some(a), Some(p)) => format!("Anchor — {} 5h {}%", a.name, p.round() as i64),
+            (Some(a), None) => format!("Anchor — {}", a.name),
+            _ => "Anchor".into(),
         };
         let _ = t.set_tooltip(Some(tip));
     }
@@ -68,7 +68,7 @@ fn toggle_button(app: &AppHandle) {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Claude Anchor").inner_size(340.0, 640.0).decorations(false).resizable(false)
+        .title("Anchor").inner_size(340.0, 640.0).decorations(false).resizable(false)
         .skip_taskbar(true).always_on_top(true).visible(false).build()?;
 
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
@@ -79,7 +79,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let _ = CHECKS.set((button, login));
     TrayIconBuilder::with_id("tray")
         .icon(Image::new_owned(ring(None), 64, 64))
-        .tooltip("Claude Anchor")
+        .tooltip("Anchor")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -153,6 +153,26 @@ pub fn show_main(app: &AppHandle, near: Option<(f64, f64, f64, f64)>) {
     reveal(&win);
 }
 
+/// The Settings window: a normal window (title bar, taskbar entry) so dialogs and pickers never close it.
+/// The page reads its section from `window.__ANCHOR_SECTION` and later from the `settings-section` event.
+pub fn show_settings(app: &AppHandle, section: &str) {
+    if let Some(m) = app.get_webview_window("main") { let _ = m.hide(); }
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = app.emit_to("settings", "settings-section", section);
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let init = format!("window.__ANCHOR_SECTION = {};", serde_json::Value::from(section));
+    if let Ok(w) = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
+        .title("Anchor Settings").inner_size(720.0, 520.0).min_inner_size(600.0, 420.0).center()
+        .initialization_script(&init).build()
+    {
+        let _ = w.set_focus();
+    }
+}
+
 fn toggle_main(app: &AppHandle, near: (f64, f64, f64, f64)) {
     let Some(win) = app.get_webview_window("main") else { return };
     // Clicking the tray icon blurs (hides) the window first; that same click must not reopen it.
@@ -182,7 +202,7 @@ pub fn sync_button(app: &AppHandle) {
             (false, Some(w)) => { let _ = w.close(); }
             (true, None) => {
                 let Ok(w) = WebviewWindowBuilder::new(&a, "button", WebviewUrl::App("button.html".into()))
-                    .title("Claude Anchor").inner_size(BTN, BTN).decorations(false).transparent(true).resizable(false)
+                    .title("Anchor").inner_size(BTN, BTN).decorations(false).transparent(true).resizable(false)
                     .always_on_top(true).skip_taskbar(true).shadow(false).visible(false).focused(false).build() else { return };
                 let (x, y) = with(&a, |g| (g.store.config.floating_x, g.store.config.floating_y));
                 // Saved position only if it is still on a screen; else bottom-right of the primary work area.

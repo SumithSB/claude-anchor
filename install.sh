@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Anchor installer.
+# Anchor installer (formerly Claude Anchor).
 #   curl -fsSL https://raw.githubusercontent.com/SumithSB/claude-anchor/main/install.sh | bash
 # Linux: installs the AppImage tray app + anchor CLI (see cross/).
 # Env: CLAUDE_ANCHOR_PREFIX, CLAUDE_ANCHOR_ZSHRC, CLAUDE_ANCHOR_FROM_SOURCE=<path>,
@@ -10,7 +10,8 @@ set -euo pipefail
 main() {
 
 REPO="SumithSB/claude-anchor"
-APP_NAME="Claude Anchor"
+APP_NAME="Anchor"
+OLD_APP_NAME="Claude Anchor"   # before 0.8
 MARK="# claude-anchor"
 RC="${CLAUDE_ANCHOR_ZSHRC:-$HOME/.zshrc}"
 
@@ -95,7 +96,7 @@ linux_install() {
   cat > "$appdir/claude-anchor.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Claude Anchor
+Name=Anchor
 Comment=Route Claude Code to the right account
 Exec=$APPEXEC
 Terminal=false
@@ -132,7 +133,7 @@ if [ "$(uname -s)" = Linux ]; then
   return 0
 fi
 
-[ "$(uname -s)" = Darwin ] || die "Claude Anchor runs on macOS, Linux and Windows, not $(uname -s)." "On Windows, run install.ps1 in PowerShell instead."
+[ "$(uname -s)" = Darwin ] || die "Anchor runs on macOS, Linux and Windows, not $(uname -s)." "On Windows, run install.ps1 in PowerShell instead."
 MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
 [ "$MAJOR" -ge 14 ] || die "macOS 14 or later is required (found $(sw_vers -productVersion))." "Update macOS, then run this again."
 
@@ -157,8 +158,10 @@ fetch_release() {
   [ -n "$want" ] && [ "$want" = "$got" ] || die "Checksum mismatch for the downloaded release." "Retry later. If it keeps failing, build from source: git clone https://github.com/$REPO && cd claude-anchor && scripts/build.sh --install"
   mkdir -p "$TMP/unzip"
   ditto -x -k "$TMP/app.zip" "$TMP/unzip" || return 1
-  [ -d "$TMP/unzip/$APP_NAME.app" ] || return 1
-  APP_SRC="$TMP/unzip/$APP_NAME.app"
+  # Releases before 0.8 ship "Claude Anchor.app".
+  if [ -d "$TMP/unzip/$APP_NAME.app" ]; then APP_SRC="$TMP/unzip/$APP_NAME.app"
+  elif [ -d "$TMP/unzip/$OLD_APP_NAME.app" ]; then APP_SRC="$TMP/unzip/$OLD_APP_NAME.app"
+  else return 1; fi
 }
 
 build_source() {
@@ -192,10 +195,12 @@ else
 fi
 mkdir -p "$DEST" || die "Cannot create $DEST." "Set CLAUDE_ANCHOR_PREFIX to a writable directory."
 step "Installing to $DEST"
+APP_FILE="$(basename "$APP_SRC")"
 osascript -e "quit app \"$APP_NAME\"" >/dev/null 2>&1 || true
-rm -rf "${DEST:?}/$APP_NAME.app"
+osascript -e "quit app \"$OLD_APP_NAME\"" >/dev/null 2>&1 || true
+rm -rf "${DEST:?}/$APP_NAME.app" "${DEST:?}/$OLD_APP_NAME.app"
 cp -R "$APP_SRC" "$DEST/" || die "Could not copy the app to $DEST." "Check permissions on that folder."
-xattr -dr com.apple.quarantine "$DEST/$APP_NAME.app" >/dev/null 2>&1 || true
+xattr -dr com.apple.quarantine "$DEST/$APP_FILE" >/dev/null 2>&1 || true
 
 if command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ]; then
   step "Claude Code CLI found"
@@ -220,12 +225,12 @@ if [ "${CLAUDE_ANCHOR_NO_LAUNCH:-}" = 1 ]; then
   step "Skipping launch (CLAUDE_ANCHOR_NO_LAUNCH=1)"
 else
   step "Launching $APP_NAME"
-  open "$DEST/$APP_NAME.app" || warn "Could not launch the app; open it from $DEST."
+  open "$DEST/$APP_FILE" || warn "Could not launch the app; open it from $DEST."
 fi
 
 cat <<EOF
 
-Installed: $DEST/$APP_NAME.app
+Installed: $DEST/$APP_FILE
 Next steps:
   1. Click the anchor in the menu bar, then Accounts -> Add account.
   2. Open the gear menu and turn on "Use in VS Code and Cursor".

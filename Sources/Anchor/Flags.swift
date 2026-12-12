@@ -305,7 +305,7 @@ enum FlagArt {
     var body: some View {
         let others = model.config.accounts(account.kind).filter { $0.id != account.id }
         VStack(alignment: .leading, spacing: 10) {
-            Text("Its config folder moves to the Trash. Usage already logged stays in your history.")
+            Text("Its config folder moves to the Trash, and its usage no longer shows under Usage.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Picker("Move its folder rules to", selection: $target) {
                 ForEach(others) { Text($0.name).tag($0.id) }

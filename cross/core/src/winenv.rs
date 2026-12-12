@@ -66,6 +66,16 @@ mod reg {
         String::from_utf16(&buf).map(|s| Some((ty, s))).map_err(|_| format!("HKCU\\{sub}\\{name} isn't valid text"))
     }
 
+    /// A REG_DWORD value; None when missing or another type.
+    pub fn dword(sub: &str, name: &str) -> Option<u32> {
+        let h = open(sub, KEY_QUERY_VALUE).ok()??;
+        let n = wide(name);
+        let (mut ty, mut v, mut len) = (0u32, 0u32, 4u32);
+        let code = unsafe { RegQueryValueExW(h, n.as_ptr(), std::ptr::null(), &mut ty, (&mut v as *mut u32).cast(), &mut len) };
+        unsafe { RegCloseKey(h) };
+        (code == ERROR_SUCCESS && ty == REG_DWORD).then_some(v)
+    }
+
     pub fn set(sub: &str, name: &str, ty: u32, text: &str) -> Result<(), String> {
         let h = open(sub, KEY_SET_VALUE)?.ok_or_else(|| format!("HKCU\\{sub} doesn't exist"))?;
         let data = wide(text);
@@ -101,6 +111,9 @@ fn edit(sub: &str, name: &str, f: impl FnOnce(Option<&str>) -> Option<String>) -
 }
 
 /// Puts `dir` first on the user PATH (HKCU\Environment). Ok(true) when it changed.
+#[cfg(windows)]
+pub fn dword(sub: &str, name: &str) -> Option<u32> { reg::dword(sub, name) }
+
 #[cfg(windows)]
 pub fn user_path_prepend(dir: &str) -> Result<bool, String> {
     let r = edit("Environment", "Path", |c| { let n = path_prepend(c, dir); (Some(n.as_str()) != c).then_some(n) });

@@ -353,14 +353,16 @@ final class UsageIndex: @unchecked Sendable {
 
     // MARK: rows
 
-    func rows(by: GroupBy, days: Int, accounts: [Account], removed: [String: String]) -> [UsageRow] {
+    /// Removed accounts' usage is left out of every grouping.
+    func rows(by: GroupBy, days: Int, accounts: [Account]) -> [UsageRow] {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         let cutoff = f.string(from: Calendar.current.date(byAdding: .day, value: -(max(days, 1) - 1), to: Date()) ?? .distantPast)
         lock.lock(); let agg = state.agg; lock.unlock()
+        let ids = Set(accounts.map(\.id))
         var groups: [String: (tokens: Int, out: Int, cost: Double)] = [:]
         for (k, a) in agg {
             let p = k.components(separatedBy: Self.sep)
-            guard p.count == 4, p[0] >= cutoff else { continue }
+            guard p.count == 4, p[0] >= cutoff, ids.contains(p[1]) else { continue }
             let id = by == .account ? p[1] : by == .project ? p[2] : p[3]
             var g = groups[id] ?? (0, 0, 0)
             g.tokens += a.input + a.output + a.cacheRead + a.cacheWrite; g.out += a.output; g.cost += a.cost
@@ -368,7 +370,7 @@ final class UsageIndex: @unchecked Sendable {
         }
         func label(_ id: String) -> String {
             switch by {
-            case .account: return accounts.first { $0.id == id }?.name ?? removed[id].map { "\($0) (removed)" } ?? id
+            case .account: return accounts.first { $0.id == id }?.name ?? id
             case .project: return id.hasPrefix(Paths.home) ? "~" + id.dropFirst(Paths.home.count) : id
             case .model: return Self.prettyModel(id)
             }
@@ -406,13 +408,13 @@ final class UsageIndex: @unchecked Sendable {
         let acct = Account(id: "t", name: "T", flag: .a, dir: tmp + "/acct")
         let ix = UsageIndex(storePath: tmp + "/store/usage.json")
         func total() -> (Int, Int, Double) {
-            let r = ix.rows(by: .model, days: 1, accounts: [acct], removed: [:])
+            let r = ix.rows(by: .model, days: 1, accounts: [acct])
             return (r.reduce(0) { $0 + $1.tokens }, r.reduce(0) { $0 + $1.outputTokens }, r.reduce(0) { $0 + $1.cost })
         }
         ix.scan(accounts: [acct])
         var t = total()
         assert(t.0 == 1133 && t.1 == 22, "dedup/totals: \(t)")
-        let opus = ix.rows(by: .model, days: 1, accounts: [acct], removed: [:]).first { $0.label == "Opus 5.5" }
+        let opus = ix.rows(by: .model, days: 1, accounts: [acct]).first { $0.label == "Opus 5.5" }
         // Opus 5.5: $4 in, $20 out, $0.20 cache read, 5-minute writes at 1.25x input.
         let opusIn: Double = 10 * 4, opusOut: Double = 20 * 20, opusRead: Double = 100 * 0.2, opusWrite: Double = 1000 * 5
         let opusWant: Double = (opusIn + opusOut + opusRead + opusWrite) / 1e6
@@ -439,10 +441,10 @@ final class UsageIndex: @unchecked Sendable {
 
         let ix2 = UsageIndex(storePath: tmp + "/store/usage.json")   // persisted state reloads
         ix2.scan(accounts: [acct])
-        let r2 = ix2.rows(by: .account, days: 1, accounts: [acct], removed: [:])
+        let r2 = ix2.rows(by: .account, days: 1, accounts: [acct])
         assert(r2.first?.tokens == 1143 && r2.first?.label == "T" && r2.first?.accountID == "t", "persist")
         ix2.purge(accountID: "t")
-        assert(ix2.rows(by: .account, days: 1, accounts: [acct], removed: [:]).isEmpty)
+        assert(ix2.rows(by: .account, days: 1, accounts: [acct]).isEmpty)
         // Pricing: 1-hour writes at 2x, per-model cache reads, Haiku 5.5's long-prompt tier, the [1m] suffix.
         func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-12 }
         assert(near(cost(model: "claude-opus-5-5[1m]", input: 0, output: 0, cacheRead: 1_000_000, cacheWrite5m: 0, cacheWrite1h: 1_000_000), 0.2 + 8))
@@ -460,7 +462,7 @@ final class UsageIndex: @unchecked Sendable {
             .replacingOccurrences(of: #""output_tokens":0}"#, with: #""output_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":400,"ephemeral_1h_input_tokens":600}}"#)
         h3.seekToEndOfFile(); h3.write((oneH + "\n").data(using: .utf8)!); try? h3.close()
         ix.scan(accounts: [acct])
-        let son = ix.rows(by: .model, days: 1, accounts: [acct], removed: [:]).first { $0.label == "Sonnet 5.5" }
+        let son = ix.rows(by: .model, days: 1, accounts: [acct]).first { $0.label == "Sonnet 5.5" }
         let son5m: Double = 400 * 2.5, son1h: Double = 600 * 4
         let sonWant: Double = (son5m + son1h) / 1e6
         assert(near(son?.cost ?? 0, sonWant), "1h split: \(son?.cost ?? -1)")
@@ -469,7 +471,7 @@ final class UsageIndex: @unchecked Sendable {
         let old = tmp + "/old.json"
         try? #"{"agg":{"2026-10-01\u001ft\u001f/w\u001fclaude-opus-5-5":{"input":0,"output":1000000,"cacheRead":1000000,"cacheWrite":1000000,"cost":999}},"files":{},"recent":[]}"#
             .write(toFile: old, atomically: true, encoding: .utf8)
-        let rep = UsageIndex(storePath: old).rows(by: .model, days: 400, accounts: [acct], removed: [:])
+        let rep = UsageIndex(storePath: old).rows(by: .model, days: 400, accounts: [acct])
         assert(rep.count == 1 && near(rep[0].cost, 20 + 0.2 + 8), "re-priced: \(rep)")
 
         // Codex rollouts: synthetic fixtures; the conversation marker must never reach the index.
@@ -500,14 +502,14 @@ final class UsageIndex: @unchecked Sendable {
         let cstore = tmp + "/store3/usage.json"
         let ix3 = UsageIndex(storePath: cstore)
         ix3.scan(accounts: [], codexAccounts: [cx])
-        func ctotal() -> Int { ix3.rows(by: .model, days: 1, accounts: [cx], removed: [:]).reduce(0) { $0 + $1.tokens } }
+        func ctotal() -> Int { ix3.rows(by: .model, days: 1, accounts: [cx]).reduce(0) { $0 + $1.tokens } }
         assert(ctotal() == 110 + 60, "codex delta counts a repeated total once: \(ctotal())")
         assert(ix3.codexLimits(for: "cx")?.primary?.percent == 5 && ix3.lastSession == nil, "limits kept; codex never feeds lastSession")
         // Second chunk, no context lines: cwd and model come from the stored file state.
         let h4 = FileHandle(forWritingAtPath: f1)!
         h4.seekToEndOfFile(); h4.write((tc(600, 200, 60, 30, rl(6, 20, reset: epoch + 3600)) + "\n").data(using: .utf8)!); try? h4.close()
         ix3.scan(accounts: [], codexAccounts: [cx])
-        let mrows = ix3.rows(by: .model, days: 1, accounts: [cx], removed: [:]), prows = ix3.rows(by: .project, days: 1, accounts: [cx], removed: [:])
+        let mrows = ix3.rows(by: .model, days: 1, accounts: [cx]), prows = ix3.rows(by: .project, days: 1, accounts: [cx])
         assert(mrows.count == 1 && mrows[0].label == "GPT 6 Sol" && prows.count == 1 && prows[0].label == "/c/p" && ctotal() == 170 + 60,
                "context survives an incremental read: \(mrows) \(prows)")
         assert(mrows[0].cost == 0, "no GPT price table")
