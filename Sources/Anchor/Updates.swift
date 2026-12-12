@@ -30,10 +30,10 @@ import AppKit
         UserDefaults.standard.set(Self.version, forKey: "lastSeenVersion")
     }
 
-    /// At most once a day, unless turned off.
+    /// At most every 6 hours, unless turned off.
     func checkIfDue(enabled: Bool) {
         guard enabled, !checking else { return }
-        if let t = lastChecked, Date().timeIntervalSince(t) < 86_400 { return }
+        if let t = lastChecked, Date().timeIntervalSince(t) < 6 * 3600 { return }
         Task { await check() }
     }
 

@@ -7,16 +7,22 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 ### Changed
 
 - **Claude Anchor is now Anchor.** The app, menus, installers and release files use the new name. Settings, accounts, folder rules and usage history in `~/.claude-anchor` carry over. The installers remove the old "Claude Anchor" app; on Windows, start at login carries over.
-- **A native look on every platform.** System colours, and the system accent colour by default. Settings > Appearance picks another accent (presets or any colour), light or dark, and whether the harbor scene shows. Limit bars are grey, then amber from 75% and red from 90%, whatever the accent.
+- **A native look on every platform.** System colours with the orange accent as before. Settings > Appearance picks another accent (presets, the system accent or any colour), light or dark, and whether the harbor scene shows. Limit bars are grey, then amber from 75% and red from 90%, whatever the accent.
 - **The menu shows a list of accounts.** The default account comes first with its 5-hour and weekly bars; every other account has its usage and an Anchor button. Reset times are clock times ("Resets 14:40"), with the countdown on hover. The header is two lines: name, then accounts and when limits were last updated.
 - **Settings open in their own window**, with General, Appearance, Accounts, Folder rules and About in a sidebar. Menu rows at the bottom open it.
 
 ### Added
 
 - **The installed version is shown** at the bottom of the menu and in Settings > About.
-- **Update check.** Once a day the app asks GitHub for the latest release (one anonymous request; can be turned off in About). When a newer version is out, the header shows it and About offers Update now: through Homebrew if you installed with it, otherwise the installer, which checks the download and restarts the app. On Linux it opens the download page.
+- **Update check.** Every 6 hours the app asks GitHub for the latest release (one anonymous request; can be turned off in About). When a newer version is out, an Update button shows in the menu header, the pop-out window and the floating panel, and in About; one click updates: through Homebrew if you installed with it, otherwise the installer, which checks the download and restarts the app. On Linux it opens the download page.
 - **New in card** once after an update, with a link to the release notes.
 - **Copy diagnostics** in About: versions, counts and settings for a bug report, with no names, emails, folders or tokens.
+
+### Fixed
+
+- **Removed accounts no longer show in Usage.** Today, 7 days and 30 days leave out a removed account's usage in every grouping (account, project and model).
+- **Codex limits update without a new Codex run (macOS).** Anchor asks Codex itself for the current limits, at most every 5 minutes per account, instead of only reading them from the last session on this Mac. Signing in again was never the fix: the numbers stayed put until Codex ran here. Needs Codex 0.177 or later; older versions keep the session numbers.
+- **Codex's 30-day window is labelled as one.** The free plan has a single 30-day window; it no longer shows as "Weekly".
 - Keyboard: Cmd/Ctrl-R refresh, Cmd/Ctrl-comma settings, Cmd/Ctrl-Q quit; on macOS Cmd-1 and Cmd-2 switch between Claude and Codex.
 
 ## [0.7.0] - 2026-12-08

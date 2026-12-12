@@ -132,6 +132,7 @@ struct Limits: Codable, Hashable {
     var error: String?        // user-facing, e.g. "Work's sign-in expired. Sign in again."
     var needsSignIn = false   // error is an expired sign-in, so offer "Sign in again"
     var note: String?         // soft warning shown under the bars, e.g. offline
+    var longTitle: String?    // the second window when it isn't weekly, e.g. "30-day" (Codex free plan)
 
     /// A full, unused 5h window is available: fetched live and OK, and nothing has been counted in it
     /// (utilization under 1%, or no active 5h window reported while the weekly figure is present).
@@ -190,7 +191,7 @@ final class AppModel {
     var showsAPIPrices: Bool { config.showAPIPrices ?? accounts.contains { !$0.pending && $0.plan == nil } }
 
     func refreshRows() {
-        usageRows = usage.rows(by: groupBy, days: rangeDays, accounts: config.accounts, removed: config.removedNames)
+        usageRows = usage.rows(by: groupBy, days: rangeDays, accounts: config.accounts + config.codexAccounts)
         lastSession = usage.lastSession
     }
 }

@@ -200,7 +200,7 @@ extension AppModel {
         guard live, Bundle.main.bundleIdentifier != nil else { return }
         Updater.shared.noteLaunch()
         Updater.shared.checkIfDue(enabled: config.checkUpdates ?? true)
-        Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { Updater.shared.checkIfDue(enabled: self?.config.checkUpdates ?? true) }
         }
     }

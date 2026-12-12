@@ -82,14 +82,15 @@ function clockReset(w) {
   return d.toDateString() === new Date().toDateString() ? `Resets ${time}` : `Resets ${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
 }
 
-// ---------- appearance: system accent unless the user picked one (same presets as the macOS app)
-const ACCENTS = { teal: ["#0B6E77", "#3FB5BF"], indigo: ["#4F46E5", "#8B85FF"], purple: ["#8E44AD", "#C58BE0"], pink: ["#C2185B", "#F27AA8"], orange: ["#B9583A", "#EB9475"], graphite: ["#545458", "#AEAEB2"] };
+// ---------- appearance: orange accent unless the user picked another or System (same presets as the macOS app)
+const ACCENTS = { orange: ["#B9583A", "#EB9475"], teal: ["#0B6E77", "#3FB5BF"], indigo: ["#4F46E5", "#8B85FF"], purple: ["#8E44AD", "#C58BE0"], pink: ["#C2185B", "#F27AA8"], graphite: ["#545458", "#AEAEB2"] };
 const darkMQ = matchMedia("(prefers-color-scheme: dark)");
 let appliedTheme;
 function applyAppearance() {
   const c = state.config, dark = darkMQ.matches;
   const fallback = state.platform === "windows" ? (dark ? "#4CC2FF" : "#0067C0") : (dark ? "#78AEED" : "#3584E4");
-  const a = c.accent?.startsWith("#") ? c.accent : ACCENTS[c.accent] ? ACCENTS[c.accent][dark ? 1 : 0] : state.systemAccent || fallback;
+  const acc = c.accent || "orange";
+  const a = acc.startsWith("#") ? acc : ACCENTS[acc] ? ACCENTS[acc][dark ? 1 : 0] : state.systemAccent || fallback;
   document.documentElement.style.setProperty("--accent", a);
   // Light accents (dark-mode presets, Windows' dark-mode blue) take dark text, as Windows does.
   const n = parseInt(a.slice(1), 16), lum = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
@@ -178,7 +179,7 @@ function headerHTML() {
     <div class="mark" data-tauri-drag-region>${anchorSVG(14, 16, "currentColor", 1.8)}</div>
     <div class="titles" data-tauri-drag-region><div class="t1 trunc" data-tauri-drag-region>Anchor</div>
       <div class="t2 trunc ${old ? "old" : ""}" data-tauri-drag-region style="${old ? "color:var(--amber)" : ""}"><i class="dot" style="background:${dot}"></i>${n} ${n === 1 ? "account" : "accounts"} · ${esc(t.replace(/^Updated /, "").replace(/^./, (c) => c.toLowerCase()))}</div></div>
-    ${state.updateAvailable ? `<button class="upill" data-a="openSettings" data-v="about" title="Anchor ${esc(state.latestVersion)} is available">Update ${esc(state.latestVersion)}</button>` : ""}
+    ${state.updateAvailable ? `<button class="upill" data-a="installUpdate" title="Anchor ${esc(state.latestVersion)} is available. Click to update now.">Update ${esc(state.latestVersion)}</button>` : ""}
     <button class="ibtn" data-a="pin" aria-pressed="${pinned}" aria-label="Keep window open" title="${pinned ? "Unpin window" : "Keep window open"}">${ic("pin", 13)}</button>
     <button class="ibtn ${state.isRefreshing ? "spin" : ""}" data-a="refresh" aria-label="Refresh limits" title="Refresh limits" ${state.isRefreshing ? "disabled" : ""}>${ic("refresh", 13)}</button></div>`;
 }
@@ -393,9 +394,10 @@ function settingsPane() {
 }
 
 function appearancePane() {
-  const c = state.config, cur = c.accent || "system";
-  const sws = [`<button class="swatch sys" role="radio" aria-checked="${cur === "system"}" aria-label="System" title="System" data-a="accent" data-v="system"></button>`,
-    ...Object.entries(ACCENTS).map(([k, v]) => `<button class="swatch" style="background:${v[0]}" role="radio" aria-checked="${cur === k}" aria-label="${cap(k)}" title="${cap(k)}" data-a="accent" data-v="${k}"></button>`),
+  const c = state.config, cur = c.accent || "orange";
+  const sw = ([k, v]) => `<button class="swatch" style="background:${v[0]}" role="radio" aria-checked="${cur === k}" aria-label="${cap(k)}" title="${cap(k)}" data-a="accent" data-v="${k}"></button>`;
+  const sws = [sw(["orange", ACCENTS.orange]), `<button class="swatch sys" role="radio" aria-checked="${cur === "system"}" aria-label="System" title="System" data-a="accent" data-v="system"></button>`,
+    ...Object.entries(ACCENTS).slice(1).map(sw),
     `<label class="swatch custom" title="Custom colour" style="${cur.startsWith("#") ? `background:${cur};border-style:solid` : ""}"><input type="color" data-c="customAccent" aria-label="Custom colour" value="${cur.startsWith("#") ? cur : "#0067C0"}"></label>`];
   const theme = c.theme || "system";
   const body = section("Accent colour", `<div class="swatches" role="radiogroup" aria-label="Accent colour">${sws.join("")}</div>`,
@@ -408,7 +410,7 @@ function appearancePane() {
 function aboutPane() {
   const s = state, checked = s.updateChecked ? new Date(s.updateChecked * 1000).toLocaleString() : null;
   const title = s.updateAvailable ? `Anchor ${esc(s.latestVersion)} is available` : s.updateChecking ? "Checking for updates…" : s.updateFailed ? "Couldn't check for updates" : checked ? "You're up to date" : "Not checked yet";
-  const detail = s.updateAvailable ? (s.platform === "windows" ? "Runs the installer: downloads, checks and restarts" : "Opens the download page") : checked ? `Checked ${esc(checked)}` : "Checks GitHub once a day";
+  const detail = s.updateAvailable ? (s.platform === "windows" ? "Runs the installer: downloads, checks and restarts" : "Opens the download page") : checked ? `Checked ${esc(checked)}` : "Checks GitHub every 6 hours";
   const act = s.updateAvailable
     ? `<button class="btn small ghost" data-a="url" data-url="${REPO}/releases/tag/v${esc(s.latestVersion)}">What's new</button><button class="btn small" data-a="installUpdate">Update now</button>`
     : s.updateChecking ? `<span class="spinner"></span>` : `<button class="btn small ghost" data-a="checkUpdates">Check now</button>`;
@@ -495,7 +497,7 @@ function modal(html, wire) {
 function removeDialog(a) {
   const others = accounts().filter((x) => x.id !== a.id);
   const def = others.find((o) => o.id === state.config.defaultID) || others[0];
-  modal(`<h2>Remove ${esc(a.name)}</h2><p>Its config folder moves to the ${trashWord()}. Usage already logged stays in your history.</p>
+  modal(`<h2>Remove ${esc(a.name)}</h2><p>Its config folder moves to the ${trashWord()}. Its usage no longer shows under Usage.</p>
     ${others.length ? `<label class="muted" style="font-size:11.5px" for="mv">Move its folders to</label><select id="mv" class="sel block">${others.map((o) => `<option value="${esc(o.id)}" ${o === def ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select>` : ""}
     <div class="acts"><button class="btn ghost" data-x="cancel">Cancel</button><button class="btn danger" data-x="ok">Remove ${esc(a.name)}</button></div>`,
   (s, close) => s.addEventListener("click", (e) => {
@@ -555,7 +557,7 @@ const A = {
   back: () => go("home"),
   openSettings: (d) => call("open_settings", { section: d.v || "general" }),
   section: (d) => { ui.adding = false; ui.rename = null; ui.copied = false; go(d.v); },
-  accent: (d) => call("set_setting", { key: "accent", value: d.v === "system" ? null : d.v }),
+  accent: (d) => call("set_setting", { key: "accent", value: d.v === "orange" ? null : d.v }),
   theme: (d) => call("set_setting", { key: "theme", value: d.v === "system" ? null : d.v }),
   checkUpdates: () => call("check_updates"),
   installUpdate: () => call("install_update"),

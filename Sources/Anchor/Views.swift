@@ -356,11 +356,11 @@ private struct AccentKey: Hashable { let accent: String? }
             }
             Spacer(minLength: 4)
             if Updater.shared.updateAvailable, let l = Updater.shared.latest {
-                Button { SettingsController.shared.show(model, section: .about) } label: {
+                Button { Updater.shared.install() } label: {
                     Text("Update \(l)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Clay.accentInk)
                         .padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(Clay.accent))
                 }
-                .buttonStyle(.plain).help("Anchor \(l) is available").accessibilityLabel("Update to Anchor \(l)")
+                .buttonStyle(.plain).help("Anchor \(l) is available. Click to update now.").accessibilityLabel("Update to Anchor \(l)")
             }
             if popout {
                 Button { PopoutController.shared.close() } label: {
@@ -488,7 +488,7 @@ private struct AccentKey: Hashable { let accent: String? }
             } else {
                 HStack(alignment: .top, spacing: 8) {
                     Ring(title: "5-hour", window: l.fiveHour, stale: l.stale)
-                    Ring(title: "Weekly", window: l.weekly, stale: l.stale)
+                    Ring(title: l.longTitle ?? "Weekly", window: l.weekly, stale: l.stale)
                 }
                 if let n = l.note {
                     HStack {
@@ -665,7 +665,7 @@ private struct AccentKey: Hashable { let accent: String? }
             } else {
                 HStack(alignment: .top, spacing: 14) {
                     Meter(title: "5-hour", window: l.fiveHour, stale: l.stale)
-                    Meter(title: "Week", window: l.weekly, stale: l.stale)
+                    Meter(title: l.longTitle ?? "Week", window: l.weekly, stale: l.stale)
                 }
                 if let n = l.note {
                     HStack {
@@ -707,7 +707,7 @@ private struct AccentKey: Hashable { let accent: String? }
         } else if model.isFresh(a.id) {
             Text("Fresh · full 5-hour window").font(.system(size: 11, weight: .medium)).foregroundStyle(Clay.fresh)
         } else if let l = model.limits[a.id], l.error == nil {
-            let f = l.fiveHour.map { "5h \(Int($0.percent.rounded()))%" }, w = l.weekly.map { "week \(Int($0.percent.rounded()))%" }
+            let f = l.fiveHour.map { "5h \(Int($0.percent.rounded()))%" }, w = l.weekly.map { "\(l.longTitle ?? "week") \(Int($0.percent.rounded()))%" }
             let worst = max(l.fiveHour?.percent ?? 0, l.weekly?.percent ?? 0)
             Text([f, w].compactMap { $0 }.joined(separator: " · ") + (l.stale ? " · cached" : ""))
                 .font(.system(size: 11)).foregroundStyle(worst >= 75 ? Clay.color(worst) : Color.secondary).lineLimit(1)

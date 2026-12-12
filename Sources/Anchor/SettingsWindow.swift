@@ -83,7 +83,7 @@ extension EnvironmentValues { var inSettingsWindow: Bool { get { self[SettingsWi
             .environment(\.isPopout, true)
         }
         .tint(Clay.accent)
-        .id(model.config.accent ?? "system")   // accent colours resolve at draw time; rebuild to repaint
+        .id(model.config.accent ?? "orange")   // accent colours resolve at draw time; rebuild to repaint
     }
 }
 
@@ -93,7 +93,7 @@ extension EnvironmentValues { var inSettingsWindow: Bool { get { self[SettingsWi
     @Environment(AppModel.self) private var model
     @State private var custom = Color.blue
 
-    private var current: String { model.config.accent ?? AccentChoice.system.rawValue }
+    private var current: String { model.config.accent ?? AccentChoice.orange.rawValue }
 
     var body: some View {
         PaneScaffold(title: "Appearance") {
@@ -127,7 +127,7 @@ extension EnvironmentValues { var inSettingsWindow: Bool { get { self[SettingsWi
         let fill: AnyShapeStyle = c.hex.map { AnyShapeStyle(Color(nsColor: NSColor(hex: $0.light))) }
             ?? AnyShapeStyle(AngularGradient(colors: [.blue, .purple, .pink, .orange, .yellow, .green, .blue], center: .center))
         return Button {
-            model.config.accent = c == .system ? nil : c.rawValue
+            model.config.accent = c == .orange ? nil : c.rawValue
             model.save()
         } label: {
             Circle().fill(fill).frame(width: 22, height: 22)
@@ -221,7 +221,7 @@ extension EnvironmentValues { var inSettingsWindow: Bool { get { self[SettingsWi
 
     private var statusDetail: String {
         if up.updateAvailable { return Updater.viaHomebrew ? "Installed with Homebrew · updates through brew" : "Downloads the release, checks it and restarts" }
-        guard let t = up.lastChecked else { return "Checks GitHub once a day" }
+        guard let t = up.lastChecked else { return "Checks GitHub every 6 hours" }
         return "Checked " + t.formatted(.relative(presentation: .named))
     }
 

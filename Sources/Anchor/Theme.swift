@@ -1,9 +1,9 @@
 import SwiftUI
 import AppKit
 
-/// Accent choices. "system" (or nil) follows the accent colour set in System Settings.
+/// Accent choices. Orange (nil) is the default; "system" follows the accent colour set in System Settings.
 enum AccentChoice: String, CaseIterable, Identifiable {
-    case system, teal, indigo, purple, pink, orange, graphite
+    case orange, system, teal, indigo, purple, pink, graphite
     var id: String { rawValue }
     var title: String { rawValue == "system" ? "System" : rawValue.capitalized }
     /// Light and dark values; both keep white text at 4.5:1 or better on filled buttons in light mode.
@@ -28,7 +28,7 @@ enum AccentStore {
     static var nsColor: NSColor {
         NSColor(name: nil) { ap in
             if let v = value, v.hasPrefix("#"), let n = UInt32(v.dropFirst(), radix: 16) { return NSColor(hex: n) }
-            if let c = AccentChoice(rawValue: value ?? "system"), let h = c.hex {
+            if let c = AccentChoice(rawValue: value ?? "orange"), let h = c.hex {
                 return NSColor(hex: ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? h.dark : h.light)
             }
             return .controlAccentColor

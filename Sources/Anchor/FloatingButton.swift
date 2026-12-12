@@ -164,6 +164,12 @@ enum FloatingFormat {
                 .buttonStyle(ClayButtonStyle(fill: Clay.fresh, ink: Clay.freshInk))
                 .accessibilityLabel("Anchor at \(f.name), full 5-hour window")
             }
+            if Updater.shared.updateAvailable, let l = Updater.shared.latest {
+                Button { Updater.shared.install() } label: {
+                    Label("Update to Anchor \(l)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ClayButtonStyle(fill: Clay.accent, ink: Clay.accentInk))
+            }
             HStack {
                 Button(action: onOpenFull) {
                     Text("Open full menu →").font(.system(size: 12, weight: .semibold)).foregroundStyle(Clay.accentText)

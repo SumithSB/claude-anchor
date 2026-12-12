@@ -65,7 +65,7 @@ fn push(app: &AppHandle, g: &Inner) -> Value {
     signing.sort();
     let s = json!({
         "config": c, "limits": g.store.limits,
-        "usageRows": g.usage.rows(g.group_by, g.range_days, &c.accounts, &c.removed_names, &g.store.paths.home),
+        "usageRows": g.usage.rows(g.group_by, g.range_days, &c.accounts, &g.store.paths.home),
         "groupBy": by, "rangeDays": g.range_days, "lastSession": g.usage.last_session(),
         "overflowSuggestion": g.overflow_suggestion, "banner": g.banner, "signingIn": signing,
         "cliInstalled": accounts::claude_fast_path(&g.store.paths).is_some(),
@@ -367,7 +367,7 @@ fn set_setting(app: AppHandle, key: String, value: Value) -> Result<Value, Strin
             "accent" => c.accent = match value.as_str() {
                 None => None,
                 Some(v) if v.len() == 7 && v.starts_with('#') && v[1..].chars().all(|c| c.is_ascii_hexdigit()) => Some(v.to_string()),
-                Some(v) if ["teal", "indigo", "purple", "pink", "orange", "graphite"].contains(&v) => Some(v.to_string()),
+                Some(v) if ["system", "teal", "indigo", "purple", "pink", "orange", "graphite"].contains(&v) => Some(v.to_string()),
                 Some(_) => return Err("Unknown colour.".into()),
             },
             "theme" => c.theme = match value.as_str() { None => None, Some(v @ ("light" | "dark")) => Some(v.to_string()), Some(_) => return Err("Unknown theme.".into()) },
@@ -458,7 +458,7 @@ fn install_update(app: AppHandle) -> Result<(), String> {
 fn spawn_update_check(app: &AppHandle, force: bool) {
     let go = with(app, |g| {
         let on = g.store.config.check_updates.unwrap_or(true);
-        let due = g.update_checked.is_none_or(|t| chrono::Utc::now().timestamp() - t > 86_400);
+        let due = g.update_checked.is_none_or(|t| chrono::Utc::now().timestamp() - t > 6 * 3600);
         if g.update_checking || !(force || (on && due)) { return false; }
         g.update_checking = true; g.update_failed = false; push(app, g);
         true
@@ -550,7 +550,7 @@ fn main() {
                 });
             }
             let u = h.clone();
-            spawn(move || loop { spawn_update_check(&u, false); sleep(Duration::from_secs(6 * 3600)); });
+            spawn(move || loop { spawn_update_check(&u, false); sleep(Duration::from_secs(3600)); });
             spawn(move || { rescan(&h); refresh_limits(&h); });
             Ok(())
         })
