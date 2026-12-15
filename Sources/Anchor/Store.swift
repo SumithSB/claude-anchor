@@ -144,9 +144,10 @@ extension AppModel {
     }
 
     /// Adds the "codex" account for a ~/.codex login (file, or keyring per `codex login status`), or refreshes it.
-    /// Never removes anything: a sign-out in Terminal is noticed by the limits check.
+    /// Never removes anything: a sign-out in Terminal is noticed by the limits check. Once the ~/.codex account has
+    /// been removed in Anchor it stays removed, even while its login is still there.
     func reconcileCodexPrimary() {
-        guard live else { return }
+        guard live, config.codexPrimaryRemoved != true else { return }
         if let auth = Self.codexAuth(dir: Paths.codexPrimaryDir) { adoptCodexPrimary(auth); return }
         guard !config.codexAccounts.contains(where: { $0.isPrimary }), let exe = Self.codexFastPath() else { return }
         Task.detached {   // keyring mode has no auth.json
@@ -309,16 +310,49 @@ extension AppModel {
 
     /// First run: the primary account, pending until Claude Code is signed in.
     private func seed(persist: Bool = true) {
-        var a = Account(id: "primary", name: "Personal", flag: .a, dir: Paths.primaryDir)
-        let oa = Self.claudeJSON(for: a)["oauthAccount"] as? [String: Any]
+        config = Config(accounts: [Self.claudePrimary(flag: .a)], defaultID: "primary")
+        if persist { save() }
+    }
+
+    /// The ~/.claude account as Claude Code has it now; pending until it's signed in.
+    nonisolated static func claudePrimary(flag: SignalFlag) -> Account {
+        var a = Account(id: "primary", name: "Personal", flag: flag, dir: Paths.primaryDir)
+        let oa = claudeJSON(for: a)["oauthAccount"] as? [String: Any]
         // Auto-created orgs are named "<email>'s Organization"; that's not a useful label.
         let org = (oa?["organizationName"] as? String).flatMap { $0.hasSuffix("'s Organization") ? nil : $0 }
         a.name = org ?? "Personal"
         a.email = oa?["emailAddress"] as? String
-        a.plan = Self.keychainPlan(for: a)
-        a.pending = !Self.signedIn(a)
-        config = Config(accounts: [a], defaultID: "primary")
-        if persist { save() }
+        a.plan = keychainPlan(for: a)
+        a.pending = !signedIn(a)
+        return a
+    }
+
+    /// Whether Settings offers to bring back ~/.claude or ~/.codex: it isn't listed, and for Codex it was removed in Anchor.
+    func canRestorePrimary(_ t: Tool) -> Bool {
+        !config.accounts(t).contains { $0.isPrimary } && (t == .claude || config.codexPrimaryRemoved == true)
+    }
+
+    /// Undoes removing ~/.claude or ~/.codex: lists it again, signed in if its login is still there, else "Not signed in".
+    func restorePrimary(_ t: Tool) {
+        guard canRestorePrimary(t) else { return }
+        let used = Set((config.accounts + config.codexAccounts).map(\.flag))
+        let flag = SignalFlag.allCases.first { !used.contains($0) } ?? .a
+        if t == .claude {
+            var a = Self.claudePrimary(flag: flag)
+            if config.accounts.contains(where: { $0.id == a.id }) { a.id = "primary-" + UUID().uuidString.prefix(6).lowercased() }
+            config.accounts.append(a)
+            if !config.accounts.contains(where: { $0.id == config.defaultID }) { config.defaultID = a.id }
+        } else {
+            config.codexPrimaryRemoved = nil
+            if config.codexAccounts.contains(where: { $0.id == "codex" }) { return }   // hand-edited config: nothing to add
+            config.codexAccounts.append(Account(id: "codex", name: "Codex", flag: flag, dir: Paths.codexPrimaryDir, pending: true, tool: .codex))
+            if !config.codexAccounts.contains(where: { $0.id == config.codexDefaultID }) { config.codexDefaultID = "codex" }
+        }
+        save()
+        restartWatch()
+        refreshRows()
+        if t == .codex { reconcileCodexPrimary() }   // picks up a login that's still in ~/.codex
+        Task { await refreshLimits() }
     }
 
     func save() {
@@ -754,18 +788,38 @@ extension AppModel {
         Task { await refreshLimits() }
     }
 
-    /// Codex: log out, delete auth.json, and only then trash the folder, so no refresh token lands in the Trash.
-    private func removeCodexAccount(_ a: Account, reassignTo: String) {
-        guard !a.isPrimary, a.id != reassignTo, Self.codexRemovable(a.dir),
-              config.codexAccounts.contains(where: { $0.id == reassignTo }) else { return }
-        for i in config.codexRules.indices where config.codexRules[i].accountID == a.id { config.codexRules[i].accountID = reassignTo }
-        if config.codexDefaultID == a.id { config.codexDefaultID = reassignTo }
-        config.removedNames[a.id] = a.name
+    /// The config with account `a` gone: its folder rules and default move to `reassignTo`. An empty `reassignTo` is
+    /// allowed only when `a` is the last account of its tool; its rules are then dropped. nil when the target is invalid.
+    nonisolated static func configRemoving(_ a: Account, reassignTo to: String, from c: Config) -> Config? {
+        let t = a.kind, list = c.accounts(t)
+        guard list.contains(where: { $0.id == a.id }), to != a.id,
+              to.isEmpty ? list.allSatisfy({ $0.id == a.id }) : list.contains(where: { $0.id == to }) else { return nil }
+        var c = c, rules = c.rules(t)
+        if to.isEmpty { rules.removeAll { $0.accountID == a.id } }
+        else { for i in rules.indices where rules[i].accountID == a.id { rules[i].accountID = to } }
+        c.setRules(rules, t)
+        if c.defaultID(t) == a.id { c.setDefaultID(to.isEmpty ? (t == .claude ? "primary" : "codex") : to, t) }
+        c.setAccounts(list.filter { $0.id != a.id }, t)
+        c.removedNames[a.id] = a.name
+        if a.isPrimary && t == .codex { c.codexPrimaryRemoved = true }   // or the next popover would adopt ~/.codex again
+        return c
+    }
+
+    /// Drops `a` from the config and stops watching it. Files are the caller's job.
+    private func forget(_ a: Account, reassignTo: String) -> Bool {
+        guard let c = Self.configRemoving(a, reassignTo: reassignTo, from: config) else { return false }
         cancelSignIn(a.id)
-        config.codexAccounts.removeAll { $0.id == a.id }
+        config = c
         limits[a.id] = nil
         save()
         restartWatch()
+        refreshRows()
+        return true
+    }
+
+    /// Codex: log out, delete auth.json, and only then trash the folder, so no refresh token lands in the Trash.
+    private func removeCodexAccount(_ a: Account, reassignTo: String) {
+        guard !a.isPrimary, Self.codexRemovable(a.dir), forget(a, reassignTo: reassignTo) else { return }
         let dir = a.dir, name = a.name
         Task.detached {
             if let exe = Self.codexPath() { Self.codexRun(exe, ["logout"], home: dir) }
@@ -781,6 +835,20 @@ extension AppModel {
         }
     }
 
+    /// The account that is ~/.claude or ~/.codex itself. Anchor stops showing it, and with `signOut` its login is
+    /// deleted too. The folder is never touched: it holds the user's own settings and history.
+    private func removePrimary(_ a: Account, reassignTo: String, signOut: Bool) {
+        guard a.isPrimary, forget(a, reassignTo: reassignTo), signOut else { return }
+        if a.kind == .claude { signOutPrimary(); return }
+        let name = a.name
+        Task.detached {
+            if let exe = Self.codexPath() { Self.codexRun(exe, ["logout"], home: nil) }
+            // auth.json is what brought the account back; delete it even if the CLI is missing or failed.
+            let ok = Self.prepareCodexRemoval(dir: Paths.codexPrimaryDir)
+            if !ok { await MainActor.run { self.banner = "Removed \(name), but couldn't delete \(abbreviate(Paths.codexPrimaryDir + "/auth.json")). Delete it yourself to sign out." } }
+        }
+    }
+
     func signOutCodexPrimary() {
         guard let exe = Self.codexPath() else { banner = "Codex isn't installed, so there's nothing to sign out of."; return }
         Task.detached {
@@ -792,6 +860,7 @@ extension AppModel {
                         self.config.codexAccounts[i].email = nil
                         self.config.codexAccounts[i].plan = nil
                         self.config.codexAccounts[i].accountID = nil
+                        self.config.codexAccounts[i].pending = true   // shows "Not signed in" until a login appears again
                         self.save()
                     }
                 } else { self.banner = "Sign-out didn't finish. Try again." }
@@ -800,24 +869,22 @@ extension AppModel {
         }
     }
 
-    func removeAccount(_ id: String, reassignTo: String) {
-        if let a = account(id), a.kind == .codex { removeCodexAccount(a, reassignTo: reassignTo); return }
+    /// Removes an account from Anchor. `signOut` only matters for the primary (~/.claude or ~/.codex); every other
+    /// account is always signed out, because its folder is Anchor's own and goes to the Trash.
+    func removeAccount(_ id: String, reassignTo: String, signOut: Bool = true) {
+        guard let a = account(id) else { return }
+        if a.isPrimary { removePrimary(a, reassignTo: reassignTo, signOut: signOut); return }
+        if a.kind == .codex { removeCodexAccount(a, reassignTo: reassignTo); return }
         // Only ever trash a direct child of ~/.claude-anchor/accounts (config.json is hand-editable).
-        guard let a = account(id), a.kind == .claude, !a.isPrimary, id != reassignTo,
-              (a.dir as NSString).standardizingPath == a.dir,
-              (a.dir as NSString).deletingLastPathComponent == Paths.accounts else { return }
-        for i in config.rules.indices where config.rules[i].accountID == id { config.rules[i].accountID = reassignTo }
-        if config.defaultID == id { config.defaultID = reassignTo }
-        config.removedNames[id] = a.name
-        cancelSignIn(id)
-        Self.run("/usr/bin/security", ["delete-generic-password", "-s", Self.keychainService(for: a)])
+        guard (a.dir as NSString).standardizingPath == a.dir,
+              (a.dir as NSString).deletingLastPathComponent == Paths.accounts,
+              forget(a, reassignTo: reassignTo) else { return }
+        // Claude Code keeps one keychain item per config dir; delete every copy so nothing signs the folder back in.
+        var copies = 0
+        while copies < 5, Self.run("/usr/bin/security", ["delete-generic-password", "-s", Self.keychainService(for: a)]) != nil { copies += 1 }
         do { try FileManager.default.trashItem(at: URL(fileURLWithPath: a.dir), resultingItemURL: nil) } catch {
             banner = "Removed \(a.name), but couldn't move its folder to the Trash: \(Self.reason(error)). You can delete \(abbreviate(a.dir)) yourself."
         }
-        config.accounts.removeAll { $0.id == id }
-        limits[id] = nil
-        save()
-        restartWatch()
     }
 
     func signOutPrimary() {
@@ -1095,6 +1162,33 @@ extension AppModel {
         assert(setSetting(in: foreign, key: key, path: ours, ourSuffix: suf) == nil, "foreign value is never overwritten")
         assert(setSetting(in: foreign, key: key, path: nil, ourSuffix: suf) == foreign, "foreign value is never removed")
         print("Codex accounts selfTest OK")
+    }
+
+    /// Removing accounts: rules and default move, the last account takes its rules with it, and a removed
+    /// ~/.codex account is remembered so it isn't adopted again.
+    nonisolated static func accountRemovalSelfTest() {
+        var c = Config()
+        let prim = Account(id: "primary", name: "P", flag: .a, dir: Paths.primaryDir)
+        let work = Account(id: "work", name: "W", flag: .b, dir: Paths.accounts + "/work")
+        let cx = Account(id: "codex", name: "C", flag: .c, dir: Paths.codexPrimaryDir, tool: .codex)
+        c.accounts = [prim, work]; c.codexAccounts = [cx]
+        c.rules = [Rule(path: "/a", accountID: "primary"), Rule(path: "/b", accountID: "work")]
+        c.codexRules = [Rule(path: "/c", accountID: "codex")]
+        c.defaultID = "primary"
+        let r = configRemoving(prim, reassignTo: "work", from: c)!
+        assert(r.accounts.map(\.id) == ["work"] && r.defaultID == "work", "primary removed, default moves")
+        assert(r.rules.allSatisfy { $0.accountID == "work" } && r.rules.count == 2, "its rules move")
+        assert(r.removedNames["primary"] == "P" && r.codexPrimaryRemoved == nil, "name kept for usage history; Claude needs no flag")
+        assert(configRemoving(prim, reassignTo: "", from: c) == nil, "another account exists, so a target is required")
+        assert(configRemoving(prim, reassignTo: "primary", from: c) == nil && configRemoving(prim, reassignTo: "nope", from: c) == nil, "bad target")
+        assert(configRemoving(cx, reassignTo: "work", from: c) == nil, "a Claude account can't take Codex rules")
+        let w = configRemoving(work, reassignTo: "", from: r)!
+        assert(w.accounts.isEmpty && w.rules.isEmpty && w.defaultID == "primary", "the last account takes its rules with it")
+        let x = configRemoving(cx, reassignTo: "", from: c)!
+        assert(x.codexAccounts.isEmpty && x.codexRules.isEmpty && x.codexPrimaryRemoved == true, "a removed ~/.codex stays removed")
+        let back = try! JSONDecoder().decode(Config.self, from: try! JSONEncoder().encode(x))
+        assert(back.codexPrimaryRemoved == true, "the flag survives a save")
+        print("Account removal selfTest OK")
     }
 
     /// Writes the shim and the editor wrapper under ~/.claude-anchor, only when content differs.

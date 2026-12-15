@@ -195,7 +195,7 @@ enum FlagArt {
                     if i > 0 { RowDivider() }
                     row(a, index: i)
                 }
-                if !adding { RowDivider(); addRow(.claude) }
+                if !adding { RowDivider(); addRow(.claude); restoreRow(.claude) }
             }
             if !model.codexAccounts.isEmpty || model.codexInstalled {
                 PaneSection(title: "Codex") {
@@ -205,11 +205,20 @@ enum FlagArt {
                     }
                     if !adding {
                         if !model.codexAccounts.isEmpty { RowDivider() }
-                        addRow(.codex)
+                        addRow(.codex); restoreRow(.codex)
                     }
                 }
             }
         }
+        .onAppear(perform: takeRemovalRequest)
+        .onChange(of: model.removalRequest) { takeRemovalRequest() }
+    }
+
+    /// "Remove…" picked in the menu opens this pane with that account's confirmation showing.
+    private func takeRemovalRequest() {
+        guard let id = model.removalRequest else { return }
+        model.removalRequest = nil
+        if let a = model.account(id) { signOut = nil; adding = false; removing = a }
     }
 
     private func addRow(_ t: Tool) -> some View {
@@ -220,6 +229,20 @@ enum FlagArt {
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Undo for a removed ~/.claude or ~/.codex.
+    @ViewBuilder private func restoreRow(_ t: Tool) -> some View {
+        if model.canRestorePrimary(t) {
+            let dir = abbreviate(t == .claude ? Paths.primaryDir : Paths.codexPrimaryDir)
+            RowDivider()
+            Button { model.restorePrimary(t) } label: {
+                Label("Bring back \(dir)", systemImage: "arrow.uturn.backward").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Clay.accentText)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Lists \(dir) again. Its folder was never changed.")
+        }
     }
 
     private func row(_ a: Account, index i: Int) -> some View {
@@ -258,9 +281,8 @@ enum FlagArt {
                 if a.kind == .claude, i > 0 { Button("Move up") { model.moveAccounts(fromOffsets: [i], toOffset: i - 1) } }
                 if a.kind == .claude, i < model.accounts.count - 1 { Button("Move down") { model.moveAccounts(fromOffsets: [i], toOffset: i + 2) } }
                 Divider()
-                if a.isPrimary { Button("Sign out") { signOut = a.kind } }
-                else { Button("Remove \(a.name)", role: .destructive) { removing = a }
-                    .disabled(a.kind == .codex && model.codexAccounts.count < 2) }
+                if a.isPrimary && !a.pending { Button("Sign out") { removing = nil; signOut = a.kind } }
+                Button("Remove \(a.name)…", role: .destructive) { signOut = nil; removing = a }
             }
         }
         .padding(.vertical, 9)
@@ -296,25 +318,47 @@ enum FlagArt {
     }
 }
 
+/// Inline confirmation for removing an account. The primary (~/.claude or ~/.codex) keeps its folder; any other
+/// account's folder is Anchor's own and goes to the Trash.
 @MainActor struct RemoveForm: View {
     let account: Account
     let done: () -> Void
     @Environment(AppModel.self) private var model
     @State private var target = ""
+    @State private var signOut = true
+
+    private var tool: String { account.kind == .codex ? "Codex" : "Claude Code" }
+
+    private var explanation: String {
+        if account.isPrimary {
+            return "Anchor stops showing it and won't add it back. \(abbreviate(account.dir)) stays as it is, with your settings and history."
+        }
+        return "Its sign-in is deleted, its folder \(abbreviate(account.dir)) moves to the Trash, and its usage no longer shows under Usage."
+    }
 
     var body: some View {
         let others = model.config.accounts(account.kind).filter { $0.id != account.id }
         VStack(alignment: .leading, spacing: 10) {
-            Text("Its config folder moves to the Trash, and its usage no longer shows under Usage.")
+            Text(explanation)
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Picker("Move its folder rules to", selection: $target) {
-                ForEach(others) { Text($0.name).tag($0.id) }
+            if account.isPrimary && !account.pending {
+                Toggle("Also sign out of \(tool) in \(abbreviate(account.dir))", isOn: $signOut)
+            }
+            if others.isEmpty {
+                Text("It's your only \(tool) account, so its folder rules are deleted too.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Picker("Move its folder rules to", selection: $target) {
+                    ForEach(others) { Text($0.name).tag($0.id) }
+                }
             }
             HStack {
                 Spacer()
                 Button("Cancel", action: done)
-                Button("Remove \(account.name)", role: .destructive) { model.removeAccount(account.id, reassignTo: target); done() }
-                    .disabled(target.isEmpty && (!others.isEmpty || account.kind == .codex))
+                Button("Remove \(account.name)", role: .destructive) {
+                    model.removeAccount(account.id, reassignTo: target, signOut: signOut && !account.pending); done()
+                }
+                .disabled(target.isEmpty && !others.isEmpty)
             }
         }
         .controlSize(.small)
