@@ -4,6 +4,8 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-15
+
 ### Added
 
 - **macOS: remove any account, including `~/.claude` and `~/.codex`.** Every account's ⋯ menu in Settings > Accounts has **Remove**, and so does right-clicking an account in the menu. The confirmation shows in the panel. Removing the account that is `~/.claude` or `~/.codex` takes it out of Anchor and, unless you untick it, signs it out; the folder itself, with your settings and history, is never changed. Any other account is signed out and its folder goes to the Trash, as before. You can now remove your only Codex account; its folder rules go with it.
@@ -15,6 +17,8 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 
 ### Fixed
 
+- **Limits stop getting stuck at fast refresh rates.** Anthropic allows about one usage check every 5 minutes per account. At 30 s or 1 min most checks were refused, and because Anthropic's refusal says "retry after 0 seconds", Anchor asked again after 30 seconds and the dial stayed stale. The 30 s and 1 min choices are gone (saved ones move to 5 min), and after a refusal Anchor waits at least 5 minutes.
+- **Homebrew updates work on newer Homebrew.** Homebrew now refuses casks from taps you haven't trusted, and trusting the old `claude-anchor` cask doesn't cover `anchor`. **Update now** runs `brew trust sumithsb/tap` first; the README and user guide show it too. On 0.8.0, run `brew trust sumithsb/tap` once before `brew upgrade --cask anchor`.
 - **macOS: removed and signed-out accounts no longer come back.** The `~/.codex` account was added again from its `auth.json` every time the menu opened, so it could never be got rid of. Once removed, it stays removed. Signing out of `~/.claude` or `~/.codex` used to leave the account behind with no way to delete it; it now shows as "Not signed in" and can be removed.
 - **macOS: every Keychain copy of a removed account's login is deleted,** not only the first.
 

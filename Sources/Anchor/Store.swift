@@ -206,7 +206,7 @@ extension AppModel {
         }
     }
 
-    nonisolated static let refreshChoices = [30, 60, 300, 900]
+    nonisolated static let refreshChoices = [300, 900]   // faster gets 429s: Anthropic allows about one usage check per 5 min per account
 
     /// Maps any stored value to an allowed one: 0 stays manual, others snap to the nearest choice.
     nonisolated static func clampRefresh(_ s: Int) -> Int {

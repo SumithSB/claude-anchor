@@ -32,10 +32,11 @@ static BACKOFF: LazyLock<Mutex<HashMap<String, (i64, i64)>>> = LazyLock::new(Def
 
 fn backoff() -> std::sync::MutexGuard<'static, HashMap<String, (i64, i64)>> { BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) }
 
-/// Seconds to wait after a 429: Retry-After as seconds or an HTTP date, 5 minutes without one, 30 s to 1 h.
+/// Seconds to wait after a 429: Retry-After as seconds or an HTTP date, 5 minutes without one, clamped to 5 min..1 h.
+/// Anthropic sends `Retry-After: 0` with its 429s, yet asking again within 5 minutes is refused again.
 pub fn retry_after(header: Option<&str>, now: i64) -> i64 {
     let h = header.map(str::trim).unwrap_or("");
-    h.parse::<i64>().ok().or_else(|| chrono::DateTime::parse_from_rfc2822(h).ok().map(|t| t.timestamp() - now)).unwrap_or(300).clamp(30, 3600)
+    h.parse::<i64>().ok().or_else(|| chrono::DateTime::parse_from_rfc2822(h).ok().map(|t| t.timestamp() - now)).unwrap_or(300).clamp(300, 3600)
 }
 
 /// "12 min ago", "3 h ago", "2 d ago".
@@ -221,13 +222,14 @@ mod tests {
 
     #[test]
     fn retry_after_header() {
-        assert_eq!(retry_after(Some("120"), 0), 120);
-        assert_eq!(retry_after(Some(" 5 "), 0), 30);
+        assert_eq!(retry_after(Some("120"), 0), 300);
+        assert_eq!(retry_after(Some("600"), 0), 600);
+        assert_eq!(retry_after(Some(" 0 "), 0), 300);
         assert_eq!(retry_after(Some("99999"), 0), 3600);
         assert_eq!(retry_after(None, 0), 300);
         assert_eq!(retry_after(Some("soon"), 0), 300);
-        assert_eq!(retry_after(Some("Wed, 21 Oct 2015 07:28:00 GMT"), 1445412480 - 90), 90);
-        assert_eq!(retry_after(Some("Wed, 21 Oct 2015 07:28:00 GMT"), 1445412480 + 90), 30, "a date in the past");
+        assert_eq!(retry_after(Some("Wed, 21 Oct 2015 07:28:00 GMT"), 1445412480 - 450), 450);
+        assert_eq!(retry_after(Some("Wed, 21 Oct 2015 07:28:00 GMT"), 1445412480 + 90), 300, "a date in the past");
     }
 
     #[test]

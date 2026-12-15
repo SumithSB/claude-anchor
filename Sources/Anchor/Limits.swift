@@ -52,7 +52,8 @@ extension AppModel {
         return l
     }
 
-    /// Retry-After as seconds or an HTTP date; 5 min when absent or unreadable, clamped to 30 s...1 h.
+    /// Retry-After as seconds or an HTTP date; 5 min when absent or unreadable, clamped to 5 min...1 h.
+    /// Anthropic sends `Retry-After: 0` with its 429s, yet asking again within 5 minutes is refused again.
     nonisolated static func retryDelay(_ header: String?, now: Date) -> TimeInterval {
         var d = 300.0
         if let h = header?.trimmingCharacters(in: .whitespaces) {
@@ -64,7 +65,7 @@ extension AppModel {
                 if let at = f.date(from: h) { d = at.timeIntervalSince(now) }
             }
         }
-        return min(3600, max(30, d))
+        return min(3600, max(300, d))
     }
 
     /// Per account and token: a new sign-in gets a new token, so it isn't held back by the old login's 429.
@@ -284,13 +285,13 @@ extension AppModel {
         let noFailure: Failure? = nil
         assert(heldOver(previous: eleven, cached: nil, name: "W", expired: false, failure: noFailure, now: now)?.note == nil)
         let d10: TimeInterval = 10, d90: TimeInterval = 90
-        assert(retryDelay("120", now: now) == 120 && retryDelay(nil, now: now) == 300 && retryDelay("junk", now: now) == 300)
-        assert(retryDelay("0", now: now) == 30 && retryDelay("99999", now: now) == 3600, "retry-after is clamped to 30 s...1 h")
+        assert(retryDelay("120", now: now) == 300 && retryDelay("600", now: now) == 600 && retryDelay(nil, now: now) == 300 && retryDelay("junk", now: now) == 300)
+        assert(retryDelay("0", now: now) == 300 && retryDelay("99999", now: now) == 3600, "retry-after is clamped to 5 min...1 h")
         let httpDate = "Sun, 06 Nov 1994 08:49:37 GMT"
         let at = DateFormatter(); at.locale = Locale(identifier: "en_US_POSIX"); at.timeZone = TimeZone(identifier: "GMT"); at.dateFormat = "yyyy-MM-dd HH:mm:ss"
         let base = at.date(from: "1994-11-06 08:48:07")!
-        assert(retryDelay(httpDate, now: base) == d90, "HTTP date form")
-        assert(retryDelay(httpDate, now: now) == 30, "a date in the past still waits 30 s")
+        assert(retryDelay(httpDate, now: base.addingTimeInterval(-d90 * 4)) == d90 * 5, "HTTP date form")
+        assert(retryDelay(httpDate, now: now) == 300, "a date in the past still waits 5 min")
         let tok = Account(id: "t1", name: "T", flag: .w, dir: "/x")
         assert(retryKey(tok, token: "a") != retryKey(tok, token: "b") && !retryKey(tok, token: "a").contains("a|a"), "a new token has its own key")
         assert(shouldAttempt(last: nil, now: now) && !shouldAttempt(last: now.addingTimeInterval(-d10), now: now)

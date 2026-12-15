@@ -107,7 +107,7 @@ fn notify(app: &AppHandle, body: &str) {
 }
 
 fn clamp_refresh(s: i64) -> i64 {
-    if s == 0 { 0 } else if s < 0 { 300 } else { *[30, 60, 300, 900].iter().min_by_key(|c| (**c - s).abs()).unwrap_or(&300) }
+    if s == 0 { 0 } else if s < 0 { 300 } else { *[300, 900].iter().min_by_key(|c| (**c - s).abs()).unwrap_or(&300) }
 }
 
 // ---- background work ----

@@ -53,7 +53,7 @@ Unofficial and not affiliated with Anthropic. Free, MIT licensed. macOS 14+, Win
 - **Clay redesign.** Warm paper (light) and charcoal (dark) surfaces with a clay-orange accent. Rings show the 5-hour and weekly limits. Bottom navigation: Accounts, Rules, Settings, Quit.
 - **Drop anchor.** Drag the anchor onto an account's berth, or click a berth, to make it the default. Works with one account or ten.
 - **Fresh resets.** An account whose 5-hour window has reset and is unused is marked fresh, with an optional notification.
-- **Refresh control.** A refresh button, an "Updated" time, and intervals from every 30 seconds to manual only.
+- **Refresh control.** A refresh button, an "Updated" time, and intervals of 5 or 15 minutes, or manual only.
 - **Pop-out window.** Move the full menu into a small floating panel that stays on top and doesn't take focus.
 - **Floating button.** A small round button, on by default, with usage at a glance. Click it for a glance card.
 - **Last conversation card.** Shows the conversation's folder, an account menu and one "Continue on <Name>" button.
@@ -72,6 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/SumithSB/claude-anchor/main/install
 Or with Homebrew:
 
 ```sh
+brew trust sumithsb/tap
 brew install --cask sumithsb/tap/anchor
 ```
 
@@ -141,10 +142,11 @@ Open a new terminal after install so the shell hook loads.
 Homebrew users:
 
 ```sh
+brew trust sumithsb/tap
 brew update && brew upgrade --cask anchor
 ```
 
-The upgrade quits Anchor. If you installed the old `claude-anchor` cask, `brew update` moves you to `anchor` on its own. Open it again from Applications (or Spotlight) afterwards.
+Homebrew only loads casks from taps you trust; `brew trust sumithsb/tap` covers the rename from `claude-anchor` to `anchor` (trusting only the old cask name isn't enough). The upgrade quits Anchor. If you installed the old `claude-anchor` cask, `brew update` moves you to `anchor` on its own. Open it again from Applications (or Spotlight) afterwards.
 
 Curl installer users re-run the installer. It quits the running app, installs the new version and opens it:
 
@@ -155,7 +157,7 @@ curl -fsSL https://raw.githubusercontent.com/SumithSB/claude-anchor/main/install
 `brew upgrade` only knows about apps Homebrew installed. If it says `Cask 'anchor' is not installed`, the app came from the curl installer, a downloaded zip or a source build. Either re-run the installer above, or switch to Homebrew so `brew upgrade` works from then on:
 
 ```sh
-brew install --cask --force sumithsb/tap/claude-anchor
+brew install --cask --force sumithsb/tap/anchor
 ```
 
 `--force` replaces the app already in `/Applications`, which Homebrew otherwise refuses to overwrite.
@@ -225,7 +227,7 @@ The app can also send a notification: "<Name>'s 5-hour window reset. Full window
 
 The refresh button in the header spins while it works. "Updated 2 min ago" sits under the title and turns amber when the data is outdated. The popover also refreshes when you open it if the data is more than 30 seconds old.
 
-Choose how often limits refresh in **Settings > Refresh limits**: Live (every 30 s), 1 min, 5 min (default), 15 min, or Manual only. Live mode calls Anthropic's usage endpoint more often.
+Choose how often limits refresh in **Settings > Refresh limits**: 5 min (default), 15 min, or Manual only. Anthropic allows about one usage check every 5 minutes per account; asking more often gets refused and leaves the dial stale. Older 30 s and 1 min settings move to 5 min.
 
 ### Pop-out window
 
@@ -304,7 +306,7 @@ Settings are in the app's **Settings** pane, in three cards: General, Limits and
 
 | Setting | Config key | Default | What it does |
 |---|---|---|---|
-| Refresh limits | `refreshSeconds` | 5 min | How often limits refresh: 30 s (Live), 1 min, 5 min, 15 min, or Manual only. `0` means manual. |
+| Refresh limits | `refreshSeconds` | 5 min | How often limits refresh: 5 min, 15 min, or Manual only. `0` means manual. |
 | Fresh-reset notification | `notifyFresh` | On | Send a notification when an account's 5-hour window resets and is fresh, including the account you're on. |
 | API-price estimates | `showAPIPrices` | Off on Pro, Max and Team | Show what usage would cost at API prices in the Usage card. On by default only when an account has no subscription plan. |
 | Floating button | `floatingButton` | On | Show or hide the floating button. |
