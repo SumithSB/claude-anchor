@@ -76,7 +76,7 @@ import AppKit
     /// downloads the release, checks its checksum and relaunches the app.
     func install() {
         let cmd = Self.viaHomebrew
-            ? "brew update && { brew upgrade --cask sumithsb/tap/anchor 2>/dev/null || brew upgrade --cask claude-anchor; } && open -a Anchor"
+            ? "{ brew trust sumithsb/tap 2>/dev/null; true; } && brew update && { brew upgrade --cask sumithsb/tap/anchor 2>/dev/null || brew upgrade --cask claude-anchor; } && open -a Anchor"
             : "curl -fsSL https://raw.githubusercontent.com/\(Self.repo)/main/install.sh | bash"
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("anchor-update.command")
         let script = "#!/bin/bash\necho 'Updating Anchor…'\n\(cmd)\necho\nread -n 1 -s -r -p 'Done. Press any key to close.'\n"

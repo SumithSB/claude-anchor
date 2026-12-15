@@ -1047,11 +1047,9 @@ struct SwitchRow: View {
                     SwitchRow("VS Code Codex follows the Codex default", isOn: Binding(get: { model.config.codexEditorIntegration ?? false }, set: { model.banner = model.setCodexEditorIntegration($0) }))
                 }
             }
-            PaneSection(title: "Limits", footer: "Live uses more of Anthropic's API. Use Refresh in the header any time.") {
+            PaneSection(title: "Limits", footer: "Anthropic allows about one usage check every 5 minutes per account. Use Refresh in the header any time.") {
                 PaneRow(title: "Refresh limits") {
                     Picker("Refresh limits", selection: Binding(get: { model.config.refreshSeconds }, set: { model.setRefreshSeconds($0) })) {
-                        Text("Live every 30 s").tag(30)
-                        Text("Every 1 min").tag(60)
                         Text("Every 5 min").tag(300)
                         Text("Every 15 min").tag(900)
                         Text("Manual only").tag(0)

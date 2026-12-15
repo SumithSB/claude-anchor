@@ -159,11 +159,11 @@ The app refreshes limits on a timer. You can see when they were last updated.
 
 To change the interval, open **Settings > Refresh limits** and pick one:
 
-- **Live:** every 30 seconds. This calls Anthropic's usage endpoint more often.
-- **1 min**
 - **5 min:** the default.
 - **15 min**
 - **Manual only:** refresh with the button.
+
+There is no faster choice: Anthropic allows about one usage check every 5 minutes per account, and refuses the rest. After a refusal Anchor waits at least 5 minutes before asking again and keeps showing the last numbers. A 30 s or 1 min setting from an older version moves to 5 min.
 
 The config key is `refreshSeconds`, in seconds. `0` means manual.
 
@@ -218,6 +218,17 @@ If the conversation ran in VS Code or Cursor, there is no Terminal tab. On macOS
 The continued conversation runs on the target account, so its usage is counted there.
 
 ## Troubleshooting
+
+### `brew` refuses to load the cask from an untrusted tap
+
+`Error: Refusing to load cask sumithsb/tap/anchor from untrusted tap sumithsb/tap` comes from newer Homebrew, which only loads casks from taps you trust. If you trusted the old `claude-anchor` cask, that doesn't cover `anchor`. Trust the tap once, then upgrade:
+
+```sh
+brew trust sumithsb/tap
+brew update && brew upgrade --cask anchor
+```
+
+From 0.8.1, **Update now** in Anchor does this for you.
 
 ### `brew upgrade` says the cask is not installed
 

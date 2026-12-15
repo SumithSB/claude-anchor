@@ -368,7 +368,7 @@ function rulesPane() {
 
 function settingsPane() {
   const c = state.config, wl = state.wayland, p = accounts().find(isPrimary);
-  const opts = [[30, "Live every 30 s"], [60, "Every 1 min"], [300, "Every 5 min"], [900, "Every 15 min"], [0, "Manual only"]];
+  const opts = [[300, "Every 5 min"], [900, "Every 15 min"], [0, "Manual only"]];
   const kbd = `<span class="kbd" aria-hidden="true">Ctrl+Alt+A</span>`;
   const body =
     section("General",
@@ -380,7 +380,7 @@ function settingsPane() {
     section("Limits",
       prow("Refresh limits", `<select class="sel" data-c="refresh" aria-label="Refresh limits">${opts.map(([v, l]) => `<option value="${v}" ${c.refreshSeconds === v ? "selected" : ""}>${l}</option>`).join("")}</select>`) +
       prow("Notify when a window resets", sw(c.notifyFresh, "set:notifyFresh", "Notify when a window resets")),
-      "Live uses more of Anthropic's API. Use Refresh in the header any time.") +
+      "Anthropic allows about one usage check every 5 minutes per account. Use Refresh in the header any time.") +
     section("Usage",
       prow("Show API-price estimates", sw(showsAPIPrices(), "set:showAPIPrices", "Show API-price estimates")),
       "What your usage would cost at Anthropic's API prices. Pro, Max and Team plans are a flat fee, so it's off for them unless you turn it on.") +
