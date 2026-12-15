@@ -195,7 +195,7 @@ enum FlagArt {
                     if i > 0 { RowDivider() }
                     row(a, index: i)
                 }
-                if !adding { RowDivider(); addRow(.claude) }
+                if !adding { RowDivider(); addRow(.claude); restoreRow(.claude) }
             }
             if !model.codexAccounts.isEmpty || model.codexInstalled {
                 PaneSection(title: "Codex") {
@@ -205,7 +205,7 @@ enum FlagArt {
                     }
                     if !adding {
                         if !model.codexAccounts.isEmpty { RowDivider() }
-                        addRow(.codex)
+                        addRow(.codex); restoreRow(.codex)
                     }
                 }
             }
@@ -229,6 +229,20 @@ enum FlagArt {
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Undo for a removed ~/.claude or ~/.codex.
+    @ViewBuilder private func restoreRow(_ t: Tool) -> some View {
+        if model.canRestorePrimary(t) {
+            let dir = abbreviate(t == .claude ? Paths.primaryDir : Paths.codexPrimaryDir)
+            RowDivider()
+            Button { model.restorePrimary(t) } label: {
+                Label("Bring back \(dir)", systemImage: "arrow.uturn.backward").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Clay.accentText)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Lists \(dir) again. Its folder was never changed.")
+        }
     }
 
     private func row(_ a: Account, index i: Int) -> some View {

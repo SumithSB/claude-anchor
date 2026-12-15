@@ -310,16 +310,49 @@ extension AppModel {
 
     /// First run: the primary account, pending until Claude Code is signed in.
     private func seed(persist: Bool = true) {
-        var a = Account(id: "primary", name: "Personal", flag: .a, dir: Paths.primaryDir)
-        let oa = Self.claudeJSON(for: a)["oauthAccount"] as? [String: Any]
+        config = Config(accounts: [Self.claudePrimary(flag: .a)], defaultID: "primary")
+        if persist { save() }
+    }
+
+    /// The ~/.claude account as Claude Code has it now; pending until it's signed in.
+    nonisolated static func claudePrimary(flag: SignalFlag) -> Account {
+        var a = Account(id: "primary", name: "Personal", flag: flag, dir: Paths.primaryDir)
+        let oa = claudeJSON(for: a)["oauthAccount"] as? [String: Any]
         // Auto-created orgs are named "<email>'s Organization"; that's not a useful label.
         let org = (oa?["organizationName"] as? String).flatMap { $0.hasSuffix("'s Organization") ? nil : $0 }
         a.name = org ?? "Personal"
         a.email = oa?["emailAddress"] as? String
-        a.plan = Self.keychainPlan(for: a)
-        a.pending = !Self.signedIn(a)
-        config = Config(accounts: [a], defaultID: "primary")
-        if persist { save() }
+        a.plan = keychainPlan(for: a)
+        a.pending = !signedIn(a)
+        return a
+    }
+
+    /// Whether Settings offers to bring back ~/.claude or ~/.codex: it isn't listed, and for Codex it was removed in Anchor.
+    func canRestorePrimary(_ t: Tool) -> Bool {
+        !config.accounts(t).contains { $0.isPrimary } && (t == .claude || config.codexPrimaryRemoved == true)
+    }
+
+    /// Undoes removing ~/.claude or ~/.codex: lists it again, signed in if its login is still there, else "Not signed in".
+    func restorePrimary(_ t: Tool) {
+        guard canRestorePrimary(t) else { return }
+        let used = Set((config.accounts + config.codexAccounts).map(\.flag))
+        let flag = SignalFlag.allCases.first { !used.contains($0) } ?? .a
+        if t == .claude {
+            var a = Self.claudePrimary(flag: flag)
+            if config.accounts.contains(where: { $0.id == a.id }) { a.id = "primary-" + UUID().uuidString.prefix(6).lowercased() }
+            config.accounts.append(a)
+            if !config.accounts.contains(where: { $0.id == config.defaultID }) { config.defaultID = a.id }
+        } else {
+            config.codexPrimaryRemoved = nil
+            if config.codexAccounts.contains(where: { $0.id == "codex" }) { return }   // hand-edited config: nothing to add
+            config.codexAccounts.append(Account(id: "codex", name: "Codex", flag: flag, dir: Paths.codexPrimaryDir, pending: true, tool: .codex))
+            if !config.codexAccounts.contains(where: { $0.id == config.codexDefaultID }) { config.codexDefaultID = "codex" }
+        }
+        save()
+        restartWatch()
+        refreshRows()
+        if t == .codex { reconcileCodexPrimary() }   // picks up a login that's still in ~/.codex
+        Task { await refreshLimits() }
     }
 
     func save() {

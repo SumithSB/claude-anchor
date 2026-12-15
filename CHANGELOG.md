@@ -7,6 +7,7 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 ### Added
 
 - **macOS: remove any account, including `~/.claude` and `~/.codex`.** Every account's ⋯ menu in Settings > Accounts has **Remove**, and so does right-clicking an account in the menu. The confirmation shows in the panel. Removing the account that is `~/.claude` or `~/.codex` takes it out of Anchor and, unless you untick it, signs it out; the folder itself, with your settings and history, is never changed. Any other account is signed out and its folder goes to the Trash, as before. You can now remove your only Codex account; its folder rules go with it.
+- **macOS: bring back a removed `~/.claude` or `~/.codex`.** Settings > Accounts shows **Bring back** under the list when one was removed. It comes back signed in if its login is still there, otherwise as "Not signed in" with a Sign in button. Its folder rules don't come back.
 
 ### Changed
 
