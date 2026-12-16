@@ -4,6 +4,16 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-16
+
+### Changed
+
+- **macOS: every account in the menu has an anchor dial.** Accounts other than the default show the floating button's dial (the anchor, ringed by that account's 5-hour usage) instead of a plain Anchor button. Click it to make that account the default.
+
+### Fixed
+
+- **Update now recovers from a stuck Homebrew upgrade.** If Homebrew remembered an older install that was later updated outside Homebrew, `brew upgrade` stopped with "App source … is not there". Update now falls back to reinstalling the cask over it; settings and accounts are kept.
+
 ## [0.8.1] - 2026-12-15
 
 ### Added

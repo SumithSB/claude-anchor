@@ -619,7 +619,7 @@ private struct AccentKey: Hashable { let accent: String? }
         .card(12)
     }
 
-    /// Default account first and expanded with its limits; the others one line each, with Anchor to switch.
+    /// Default account first and expanded with its limits; the others one line each, with an anchor dial to switch.
     private var accountList: some View {
         let def = model.config.defaultID(tool)
         let list = accts.filter { $0.id == def } + accts.filter { $0.id != def }
@@ -706,7 +706,8 @@ private struct AccentKey: Hashable { let accent: String? }
                 Button(model.signingIn.contains(a.id) ? "Signing in…" : "Sign in") { model.signIn(a.id) }
                     .controlSize(.small).disabled(model.signingIn.contains(a.id))
             } else {
-                Button("Anchor") { model.setDefault(a.id) }.controlSize(.small)
+                Button { model.setDefault(a.id) } label: { AnchorDial(percent: model.limits[a.id]?.fiveHour?.percent, size: 32) }
+                    .buttonStyle(.plain)
                     .help("Make \(a.name) the default").accessibilityLabel("Anchor at \(a.name)")
             }
         }
@@ -734,6 +735,32 @@ private struct AccentKey: Hashable { let accent: String? }
 }
 
 /// Progress ring with the percent in the centre and the reset time beneath.
+/// The floating button's face: the anchor on the accent, ringed by 5-hour usage. Scales from its 44 pt design.
+struct AnchorDial: View {
+    let percent: Double?
+    var size: CGFloat = 44
+
+    var body: some View {
+        let k = size / 44
+        ZStack {
+            Circle().fill(Clay.surface)
+            Circle().stroke(Color.primary.opacity(0.08), lineWidth: 3 * k).padding(4 * k)
+            if let p = percent {
+                Circle().trim(from: 0, to: max(0.02, min(1, p / 100)))
+                    .stroke(Clay.gradient(p), style: StrokeStyle(lineWidth: 3 * k, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(4 * k)
+            }
+            Circle().fill(Clay.accent).frame(width: 26 * k, height: 26 * k)
+            AnchorGlyph()
+                .stroke(Color.white, style: StrokeStyle(lineWidth: max(1, 1.4 * k), lineCap: .round, lineJoin: .round))
+                .frame(width: 10 * k, height: 12 * k)
+        }
+        .frame(width: size, height: size)
+        .overlay(Circle().stroke(Clay.hairline, lineWidth: 1))
+    }
+}
+
 private struct Ring: View {
     let title: String
     let window: LimitWindow?

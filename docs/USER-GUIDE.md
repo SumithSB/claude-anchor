@@ -240,6 +240,16 @@ brew install --cask --force sumithsb/tap/anchor
 
 After that, `brew upgrade --cask anchor` works. Your settings and accounts in `~/.claude-anchor` are kept either way.
 
+### `brew upgrade` says the app source is not there
+
+`Error: sumithsb/tap/anchor: It seems the App source '/Applications/Claude Anchor.app' is not there.` means Homebrew still remembers an older install, but the app was updated another way (the curl installer or a zip). Reinstall over it:
+
+```sh
+brew install --cask --force sumithsb/tap/anchor
+```
+
+From 0.8.2, **Update now** in Anchor does this for you when the upgrade fails. Your settings and accounts are kept.
+
 ### The menu is not updating
 
 - Look at the **Updated** line. If it is amber, the data is old.
