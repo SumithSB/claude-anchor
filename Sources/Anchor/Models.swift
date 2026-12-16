@@ -76,7 +76,7 @@ struct Config: Codable {
     // Appearance and updates. Optional so older files decode and older readers ignore them.
     var accent: String?                       // AccentChoice raw value or "#RRGGBB"; nil follows the system
     var theme: String?                        // "light" | "dark"; nil follows the system
-    var showHarbor: Bool?                     // harbor scene on the menu; off unless turned on
+    var showHarbor: Bool?                     // harbor scene on the menu; on unless turned off
     var checkUpdates: Bool?                   // daily check for a newer release; on unless turned off
 }
 

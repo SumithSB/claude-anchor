@@ -310,7 +310,7 @@ private struct AccentKey: Hashable { let accent: String? }
             } else if accts.isEmpty {
                 emptyState("Add an account to start", "Each account keeps its own limits and usage.", "Add account") { SettingsController.shared.show(model, section: .accounts) }
                 alertCard
-            } else if model.config.showHarbor == true {
+            } else if model.config.showHarbor != false {
                 HarborView(width: 340 - 2 * gutter, tool: tool).id(tool).frame(maxWidth: .infinity)
                 if model.banner != nil { alertCard } else { FreshCard(tool: tool) }
                 if popout { usageCard; accountCard } else { accountCard; usageCard }

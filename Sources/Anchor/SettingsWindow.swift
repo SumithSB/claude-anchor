@@ -113,7 +113,7 @@ extension EnvironmentValues { var inSettingsWindow: Bool { get { self[SettingsWi
                                            set: { model.config.theme = $0 == "system" ? nil : $0; model.save() }))
                 }
                 RowDivider()
-                SwitchRow("Show the harbor scene in the menu", isOn: Binding(get: { model.config.showHarbor ?? false },
+                SwitchRow("Show the harbor scene in the menu", isOn: Binding(get: { model.config.showHarbor ?? true },
                                                                          set: { model.config.showHarbor = $0; model.save() }))
             }
         }
