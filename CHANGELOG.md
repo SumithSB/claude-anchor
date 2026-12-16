@@ -4,6 +4,12 @@ All notable changes to Claude Anchor are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-16
+
+### Changed
+
+- **The harbor is the menu's switcher again, as in 0.6 and 0.7.** Drag the anchor onto a berth, or click one, to change the default account. It's on unless you turned it off; Settings > Appearance > **Show the harbor scene in the menu** switches between it and the account list. On macOS, Windows and Linux.
+
 ## [0.8.2] - 2026-12-16
 
 ### Changed

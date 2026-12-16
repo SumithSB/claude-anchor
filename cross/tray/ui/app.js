@@ -312,7 +312,7 @@ function homeHTML() {
   let mid;
   if (!state.cliInstalled) mid = emptyState("Claude Code isn't installed.", "Install it, then reopen this menu.", "Open install guide", "openCli") + alertHTML();
   else if (!accounts().length) mid = emptyState("Add an account to start", "Each account keeps its own limits and usage.", "Add account", "openSettings", 'data-v="accounts"') + alertHTML();
-  else if (state.config.showHarbor) mid = `<div id="harborHost"></div>${signingRows()}${state.banner ? alertHTML() : freshHTML()}${accountCard()}${usageCard()}${continueCard()}`;
+  else if (state.config.showHarbor !== false) mid = `<div id="harborHost"></div>${signingRows()}${state.banner ? alertHTML() : freshHTML()}${accountCard()}${usageCard()}${continueCard()}`;
   else mid = `${signingRows()}${alertHTML()}${accountList()}${usageCard()}${continueCard()}`;
   return `<div class="scroll"><div class="stack">${headerHTML()}${whatsNew()}${mid}</div></div>
     <nav class="mrows" aria-label="Menu">
@@ -403,7 +403,7 @@ function appearancePane() {
   const body = section("Accent colour", `<div class="swatches" role="radiogroup" aria-label="Accent colour">${sws.join("")}</div>`,
       "System follows your desktop's accent colour. Limit bars keep their own grey, amber and red.") +
     section("Theme", prow("Appearance", `<div class="seg" role="radiogroup" aria-label="Theme">${[["System", "system"], ["Light", "light"], ["Dark", "dark"]].map(([l, v]) => `<button role="radio" aria-checked="${theme === v}" data-a="theme" data-v="${v}">${l}</button>`).join("")}</div>`) +
-      prow("Show the harbor scene in the menu", sw(!!c.showHarbor, "set:showHarbor", "Show the harbor scene in the menu")));
+      prow("Show the harbor scene in the menu", sw(c.showHarbor !== false, "set:showHarbor", "Show the harbor scene in the menu")));
   return paneWrap("Appearance", body);
 }
 
